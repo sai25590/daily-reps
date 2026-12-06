@@ -29,7 +29,8 @@ jobs:
     # so the WhatsApp secrets never need to live in GitHub.
     needs: build
     # A job-level `if` can't read secrets, so the on/off switch is the (non-secret) environment name.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AZURE_ENV_NAME != ''
+    # Deploys on a push to main, or when "Run workflow" is clicked for main. Pull requests only build.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.AZURE_ENV_NAME != ''
     runs-on: ubuntu-latest
     environment: production
     # Two quick pushes would otherwise update the container apps at the same time (409 Conflict).

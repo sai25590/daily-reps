@@ -116,7 +116,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <thead><tr><th>Job</th><th>Runs when</th><th>Steps</th></tr></thead>
 <tbody>
 <tr><td>build</td><td>Every pull request (and each new push to it), every push to <code>main</code>, or by hand (<code>workflow_dispatch</code>)</td><td>Checkout, Node 24 with npm cache, <code>npm ci</code>, <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run build</code>.</td></tr>
-<tr><td>deploy</td><td>Only after build passes, only on a push to <code>main</code>, and only when <code>AZURE_ENV_NAME</code> is set. Runs in the GitHub environment <code>production</code>, one deploy at a time.</td><td>Checkout. <code>azure/login</code> with OIDC. Install <code>azd</code>. Create a throwaway azd environment, then look up the resource group and registry. <code>azd deploy</code>: build the image in the registry and roll out new revisions of api and worker.</td></tr>
+<tr><td>deploy</td><td>Only after build passes, only on a push to <code>main</code> or Run workflow on <code>main</code>, and only when <code>AZURE_ENV_NAME</code> is set. Runs in the GitHub environment <code>production</code>, one deploy at a time.</td><td>Checkout. <code>azure/login</code> with OIDC. Install <code>azd</code>. Create a throwaway azd environment, then look up the resource group and registry. <code>azd deploy</code>: build the image in the registry and roll out new revisions of api and worker.</td></tr>
 </tbody>
 </table>
 </div>
@@ -186,7 +186,7 @@ const S=[
 {n:'Pull request',steps:[
 ['dev>repo','Push a branch, open a PR','Work that isn\'t ready to ship goes on a branch.'],
 ['repo>build','Build job checks it','Typecheck, tests and build run, and the result shows as a check on the pull request.'],
-['@deploy','Deploy is skipped','Only pushes to main deploy. Merge the pull request when it\'s green, and the Push to main path takes over.']]},
+['@deploy','Deploy is skipped','Only main deploys: a push, or Run workflow on main. Merge the pull request when it\'s green, and the Push to main path takes over.']]},
 {n:'Tests fail',steps:[
 ['dev>repo','A push to main','A change with a bug is pushed.'],
 ['repo>build','Build job runs','The tests run against the change.'],

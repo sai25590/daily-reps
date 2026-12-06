@@ -270,6 +270,8 @@ For an animated walkthrough of the pipeline (push to main, pull requests, failin
 
 `.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the secrets and variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`.
 
+To redeploy without a new commit: **Actions** → **ci** (left sidebar) → **Run workflow** → branch `main`. Pull requests only build; they never deploy.
+
 **How GitHub signs in to Azure:** GitHub gets a short-lived token from Azure for each run, through OIDC (a "federated credential"). No Azure password or key is stored in GitHub.
 
 **What it can do:** the app registration `daily-reps-github` has:
