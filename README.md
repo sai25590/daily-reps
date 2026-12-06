@@ -266,10 +266,37 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ap
 
 ## 4. CI/CD (GitHub Actions)
 
-`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On `main` it runs `azd deploy` with OIDC, so no Azure secrets are stored in GitHub. To enable it:
+`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`.
 
-1. `azd pipeline config --auth-type federated` creates an app registration with a federated credential and sets the repo variables. Alternatively, set the variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_ENV_NAME` and `AZURE_LOCATION` yourself.
-2. Infrastructure changes stay a deliberate `azd provision` from your machine, so the WhatsApp secrets never live in GitHub.
+**How GitHub signs in to Azure:** GitHub gets a short-lived token from Azure for each run, through OIDC (a "federated credential"). No Azure password or key is stored in GitHub.
+
+**What it can do:** the app registration `daily-reps-github` has:
+- **Contributor** on `rg-daily-reps-dev` only, so it can build the image and update the container apps;
+- **Reader** on the subscription, so `azd env refresh` can read the deployment outputs.
+
+**Infrastructure and secrets stay out of CI:** changes to `infra/` and to secrets are still a deliberate `azd provision` from your machine, so the WhatsApp secrets never live in GitHub. That's also why this setup doesn't use `azd pipeline config`: it can copy the deployment parameters, secrets included, into GitHub.
+
+Setup (once; run in Git Bash, which needs `MSYS_NO_PATHCONV=1` so `/subscriptions/...` isn't treated as a file path):
+
+```bash
+export MSYS_NO_PATHCONV=1
+SUB=<subscription-id>; REPO=<owner>/daily-reps
+APP=$(az ad app create --display-name daily-reps-github --query appId -o tsv)
+az ad sp create --id $APP
+az ad app federated-credential create --id $APP --parameters "{\"name\":\"github-production\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:environment:production\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+SP=$(az ad sp show --id $APP --query id -o tsv)
+az role assignment create --assignee-object-id $SP --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/$SUB/resourceGroups/rg-daily-reps-dev
+az role assignment create --assignee-object-id $SP --assignee-principal-type ServicePrincipal --role Reader --scope /subscriptions/$SUB
+
+gh api -X PUT repos/$REPO/environments/production
+gh variable set AZURE_CLIENT_ID -R $REPO -b $APP
+gh variable set AZURE_TENANT_ID -R $REPO -b <tenant-id>
+gh variable set AZURE_SUBSCRIPTION_ID -R $REPO -b $SUB
+gh variable set AZURE_ENV_NAME -R $REPO -b daily-reps-dev
+gh variable set AZURE_LOCATION -R $REPO -b eastus2
+```
+
+These variables are identifiers, not credentials. In a public repo they can show up in workflow logs; without the federated credential, which only accepts tokens from this repo's `production` environment, they grant nothing.
 
 ## Layout
 
