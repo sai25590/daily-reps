@@ -12,6 +12,7 @@ Workout routines sent over the Meta WhatsApp Cloud API; Node/TypeScript (Fastify
 - azd environment `daily-reps-dev`, region eastus2, resource group `rg-daily-reps-dev`. azd uses the `az login` session (`auth.useAzCliAuth`).
 - `azd deploy` after code changes, `azd provision` after `infra/` changes. `azd env get-values` shows API_URL/WEBHOOK_URL. Don't print the secret values it also contains.
 - Running `azd up`/`provision` creates or changes billed resources: confirm with the owner first.
+- **Every push to `main` deploys to Azure** (GitHub Actions, OIDC via app registration `daily-reps-github`, Contributor on the resource group only). Use a branch + PR for anything not ready to ship. CI never provisions or holds secrets; keep it that way.
 
 ## Rules
 
