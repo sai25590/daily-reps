@@ -66,6 +66,34 @@ code{font-size:.9em;overflow-wrap:anywhere}
 .card h3{margin:0 0 8px;font-size:18px}
 .card ol,.card ul{margin:0;padding-left:20px}
 .card li{margin-bottom:4px}
+.cond{background:var(--panel);border-left:3px solid var(--hot);border-radius:0 8px 8px 0;padding:14px 18px;margin:4px 0 16px;overflow-x:auto;font-size:14px;line-height:1.6}
+.cond code{font-size:14px;overflow-wrap:normal;white-space:pre}
+.truth td:first-child{font-weight:500}
+.truth .y{color:light-dark(#1f7a3a,#6fd08c);font-weight:700}
+.truth .n{color:var(--bad);font-weight:700}
+.truth .go{font-weight:700}
+.stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:8px}
+.stage{background:var(--bg);border:1px solid var(--edge);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.stage h3{margin:0;font-size:17px}
+.stage.fail h3{color:var(--bad)}
+.stage p{margin:0;font-size:15px;color:var(--mute)}
+.rev{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;font-size:14px}
+.rev span{font-weight:500}
+.rev small{color:var(--mute);font-weight:400;font-size:13px}
+.rev i{font-style:normal;font-size:13px;color:var(--mute);text-align:right;white-space:nowrap}
+.rev i.ok{color:light-dark(#1f7a3a,#6fd08c)}
+.rev i.wait{color:var(--hot)}
+.rev i.bad{color:var(--bad)}
+.rev .bar{height:10px;border-radius:5px;background:var(--edge);overflow:hidden}
+.rev .bar b{display:block;height:100%;background:var(--ink);border-radius:5px}
+.rev .bar b.hot{background:var(--hot)}
+.rev em{font-style:normal;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;min-width:3.2em}
+.rev.none span,.rev.none em{color:var(--mute)}
+h3.sub{font-size:19px;margin:0 0 8px}
+.terms{margin:0;padding-left:18px}
+.terms li{margin-bottom:8px}
+@media(max-width:1000px){.stages{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.stages{grid-template-columns:minmax(0,1fr)}}
 .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 @media(max-width:860px){.play,.cols,.trio{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--edge)}.stack td{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400}}
@@ -125,6 +153,74 @@ code{font-size:.9em;overflow-wrap:anywhere}
 </section>
 
 <section class="band">
+<div class="wrap">
+<h2>When does it deploy?</h2>
+<p>Before starting the deploy job, GitHub checks one condition. If it's true, deploy runs; if not, only build runs.</p>
+<pre class="cond"><code>if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    &amp;&amp; github.ref == 'refs/heads/main'
+    &amp;&amp; vars.AZURE_ENV_NAME != ''</code></pre>
+<p><b>In plain words:</b> deploy only if this run came from a push <b>or</b> from the Run workflow button, <b>and</b> it's for the <code>main</code> branch, <b>and</b> the <code>AZURE_ENV_NAME</code> variable is set. In the condition, <code>||</code> means or, <code>&amp;&amp;</code> means and, and <code>!= ''</code> means "is not empty".</p>
+<div class="scroll">
+<table class="stack truth">
+<thead><tr><th>Situation</th><th>Started by</th><th>On main?</th><th>Env name set?</th><th>Deploys?</th></tr></thead>
+<tbody>
+<tr><td>You push to <code>main</code></td><td>push <span class="y">✓</span></td><td class="y">✓</td><td class="y">✓</td><td class="go">Yes</td></tr>
+<tr><td>You click Run workflow on <code>main</code></td><td>button <span class="y">✓</span></td><td class="y">✓</td><td class="y">✓</td><td class="go">Yes</td></tr>
+<tr><td>You click Run workflow on another branch</td><td>button <span class="y">✓</span></td><td class="n">✗</td><td class="y">✓</td><td>No</td></tr>
+<tr><td>You open a pull request</td><td>pull_request <span class="n">✗</span></td><td class="n">✗</td><td class="y">✓</td><td>No (build only)</td></tr>
+<tr><td>You delete <code>AZURE_ENV_NAME</code></td><td>anything</td><td></td><td class="n">✗</td><td>No (deploy paused)</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Deleting the <code>AZURE_ENV_NAME</code> variable (Settings → Secrets and variables → Actions) is the quickest way to pause deploys without editing code. Build keeps running.</p>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>How a new version goes live with no downtime</h2>
+<p>Azure Container Apps never changes a running app in place. Each deploy starts a new copy, a <b>revision</b>, next to the old one, and traffic moves only once the new copy proves it answers.</p>
+<div class="stages" role="list">
+<div class="stage" role="listitem"><h3>Before</h3>
+<div class="rev"><span>Revision A <small>old</small></span><i class="ok">Running</i><div class="bar"><b style="width:100%"></b></div><em>100%</em></div>
+<div class="rev none"><span>Revision B <small>new</small></span><i>Not yet</i><div class="bar"><b style="width:0"></b></div><em>0%</em></div>
+<p>Users and Meta's webhooks reach A.</p></div>
+<div class="stage" role="listitem"><h3>Deploying</h3>
+<div class="rev"><span>Revision A <small>old</small></span><i class="ok">Running</i><div class="bar"><b style="width:100%"></b></div><em>100%</em></div>
+<div class="rev"><span>Revision B <small>new</small></span><i class="wait">Activating</i><div class="bar"><b style="width:0"></b></div><em>0%</em></div>
+<p>B starts. Azure calls <code>/healthz</code> on it every 10 s. A keeps serving.</p></div>
+<div class="stage" role="listitem"><h3>B passes</h3>
+<div class="rev"><span>Revision A <small>old</small></span><i>Switched off</i><div class="bar"><b style="width:0"></b></div><em>0%</em></div>
+<div class="rev"><span>Revision B <small>new</small></span><i class="ok">Running</i><div class="bar"><b class="hot" style="width:100%"></b></div><em>100%</em></div>
+<p>Traffic switches to B. A finishes its in-flight requests, then stops.</p></div>
+<div class="stage fail" role="listitem"><h3>B fails</h3>
+<div class="rev"><span>Revision A <small>old</small></span><i class="ok">Running</i><div class="bar"><b style="width:100%"></b></div><em>100%</em></div>
+<div class="rev"><span>Revision B <small>new</small></span><i class="bad">Unhealthy</i><div class="bar"><b style="width:0"></b></div><em>0%</em></div>
+<p>Nothing changes for users. The deploy job reports the failure.</p></div>
+</div>
+<div class="cols" style="margin-top:28px">
+<div>
+<h3 class="sub">The pieces</h3>
+<ul class="terms">
+<li><b>Revision:</b> a frozen version of the app, meaning one image plus its settings. Every <code>azd deploy</code> creates one, named like <code>ca-api-…--azd-1796547090</code>.</li>
+<li><b>Single revision mode:</b> <code>activeRevisionsMode: 'Single'</code> in <code>infra/modules/containerapp.bicep</code>. Only one revision is meant to be live, and Azure handles the switch.</li>
+<li><b>Readiness probe,</b> every 10 s: Azure calls <code>/healthz</code> to ask "is this copy ready for traffic?" Traffic only goes to copies that answer <code>200</code>.</li>
+<li><b>Liveness probe,</b> every 30 s: the same call, asking "is it still alive?" If it stops answering, Azure restarts it.</li>
+</ul>
+</div>
+<div>
+<h3 class="sub">Two limits worth knowing</h3>
+<ul class="terms">
+<li><b><code>/healthz</code> only proves the server started.</b> It doesn't check Service Bus, Cosmos DB or Meta. A version that starts but can't reach Meta would still get traffic. A deeper check could test those, at the cost of a slower, more fragile switch.</li>
+<li><b>The worker has no probes,</b> because it has no web endpoint. Azure counts it healthy once the container runs. For a short while the old and new workers both read the queues, which is safe: Service Bus gives each message to one reader at a time.</li>
+</ul>
+<p class="note">Why it matters: at every moment at least one healthy api revision is serving, so callers and Meta's webhooks never hit a gap.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
 <div class="wrap cols">
 <div>
 <h2>Who is allowed to do what</h2>
@@ -153,6 +249,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <tr><td>Container Registry</td><td>The built images</td><td>No secrets baked in</td></tr>
 </tbody>
 </table>
+</div>
 </div>
 </div>
 </section>
