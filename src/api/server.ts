@@ -1,0 +1,39 @@
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import type { Config } from '../config';
+import type { Logger } from '../logger';
+import type { Queue } from '../queue/types';
+import { registerNotificationRoutes } from './notifications';
+import { registerWebhookRoutes } from './webhook';
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    rawBody?: Buffer;
+  }
+}
+
+export interface ApiDeps {
+  config: Pick<Config, 'WHATSAPP_APP_SECRET' | 'WHATSAPP_VERIFY_TOKEN' | 'API_KEY'>;
+  queue: Queue;
+  logger: Logger;
+}
+
+export function buildServer(deps: ApiDeps): FastifyInstance {
+  const app = Fastify({ loggerInstance: deps.logger as FastifyBaseLogger, bodyLimit: 1024 * 1024, trustProxy: true });
+
+  // Keep the raw bytes: the webhook signature is computed over them.
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+    req.rawBody = body as Buffer;
+    try {
+      done(null, (body as Buffer).length ? JSON.parse((body as Buffer).toString('utf8')) : {});
+    } catch (err) {
+      (err as { statusCode?: number }).statusCode = 400;
+      done(err as Error, undefined);
+    }
+  });
+
+  app.get('/healthz', { logLevel: 'silent' }, async () => ({ status: 'ok' }));
+
+  registerWebhookRoutes(app, deps);
+  registerNotificationRoutes(app, deps);
+  return app;
+}

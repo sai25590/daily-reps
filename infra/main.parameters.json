@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "environmentName": { "value": "${AZURE_ENV_NAME}" },
+    "location": { "value": "${AZURE_LOCATION}" },
+    "principalId": { "value": "${AZURE_PRINCIPAL_ID=}" },
+    "graphApiVersion": { "value": "${GRAPH_API_VERSION=v23.0}" },
+    "whatsappPhoneNumberId": { "value": "${WHATSAPP_PHONE_NUMBER_ID}" },
+    "whatsappAccessToken": { "value": "${WHATSAPP_ACCESS_TOKEN}" },
+    "whatsappAppSecret": { "value": "${WHATSAPP_APP_SECRET}" },
+    "whatsappVerifyToken": { "value": "${WHATSAPP_VERIFY_TOKEN}" },
+    "apiKey": { "value": "${API_KEY}" },
+    "apiImageName": { "value": "${SERVICE_API_IMAGE_NAME=}" },
+    "workerImageName": { "value": "${SERVICE_WORKER_IMAGE_NAME=}" }
+  }
+}
