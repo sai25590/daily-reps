@@ -37,14 +37,21 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
       - uses: actions/checkout@v5
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - uses: Azure/setup-azd@v2
-      - name: azd login (OIDC)
+      # `azd env refresh` would need every infra parameter, secrets included. Deploy only needs
+      # the resource group and registry, so look those up instead.
+      - name: Prepare azd environment
         run: |
-          azd auth login \
-            --client-id "${{ vars.AZURE_CLIENT_ID }}" \
-            --federated-credential-provider github \
-            --tenant-id "${{ vars.AZURE_TENANT_ID }}"
-      - name: Load environment from Azure
-        run: azd env refresh --no-prompt
+          azd config set auth.useAzCliAuth true
+          azd env new "$AZURE_ENV_NAME" --subscription "$AZURE_SUBSCRIPTION_ID" --location "$AZURE_LOCATION" --no-prompt
+          RG="rg-$AZURE_ENV_NAME"
+          azd env set AZURE_RESOURCE_GROUP "$RG"
+          azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT "$(az acr list -g "$RG" --query '[0].loginServer' -o tsv)"
       - name: Deploy
         run: azd deploy --no-prompt
