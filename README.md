@@ -209,14 +209,21 @@ To redeploy after a code change, push to `main` (section 4) or run `azd deploy`.
 ### 3.4 Point Meta at Azure
 
 1. Meta → WhatsApp use case → **Configure Webhooks**: set the **Callback URL** to `WEBHOOK_URL`, keep the same **Verify token**, then **Verify and save**. Your `messages` subscription stays as it is.
-2. Send a test message to the Azure API. It's the same request as in 2.2, but against `API_URL`:
+2. Send a test message to the Azure API. It's the same request as in 2.2, but against `API_URL`. Run all of it, also in a new terminal:
    ```powershell
    $apiUrl = (azd env get-value API_URL)
+   $apiKey = (Select-String -Path .env -Pattern '^API_KEY=(.*)').Matches[0].Groups[1].Value   # from .env, not printed
    Invoke-RestMethod -Method Post -Uri "$apiUrl/api/notifications" `
      -Headers @{ 'x-api-key' = $apiKey; 'Idempotency-Key' = 'azure-1' } `
      -ContentType 'application/json' `
      -Body '{"to":"15551234567","template":{"name":"hello_world","language":"en_US"}}'
+   # → requestId : azure-1
    ```
+   - Replace `15551234567` with your own verified test number: country code, digits only.
+   - Use a new `Idempotency-Key` for each test (`azure-2`, `azure-3`, …). A reused key is accepted but not sent again.
+   - The app's log should show `notification queued`, then `notification sent`.
+   - `azd` not recognized: the terminal has an older PATH than Windows. Quit VS Code completely and start it again. If that isn't enough, sign out of Windows and back in.
+   - Don't run `$apiKey` on its own: that prints the key. `$apiKey.Length` shows that it's set without showing it.
 3. To check that webhooks arrive, click **Test** on `messages` in Meta, then look at the logs: `az containerapp logs show -n <ca-api-name> -g rg-daily-reps-dev --follow`.
 
 ### 3.5 Where to see the logs
