@@ -122,7 +122,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps roadmap: the pact</h1>
-<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page; the pact itself is a proposal for review and not built yet.</p>
+<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so is the pact setup page (<code>/setup</code>). The rest of the pact (morning cards, check-ins, the ledger) is a proposal for review and not built yet.</p>
 <nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Features</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
@@ -181,7 +181,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <div class="feat">
 <div class="card first"><h3>Phase 1: the pact</h3><p class="tag">No AI. Ships first.</p><ul>
 <li><b>One app first (built).</b> Merge the api and worker, replace Service Bus with the Cosmos inbox and outbox, add the 15-minute scheduled job. Today's notifications keep working.</li>
-<li><b>Pact setup page.</b> Served by the app and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which.</li>
+<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which. Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
 <li><b>Morning card.</b> Today's workout with Done, Swap and Excuse buttons, at a time each person picks.</li>
 <li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds.</li>
 <li><b>Evening reminder.</b> 8 pm local, only on a required day with no check-in yet.</li>
@@ -319,7 +319,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <table class="stack">
 <thead><tr><th>Question</th><th>Proposed default</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td>How is a pact set up?</td><td><b>Decided:</b> a setup page served by the app, locked with the existing <code>API_KEY</code>. You fill it in for both of you.</td><td>Almost no extra work, and strangers can't add numbers. A sign-in link sent through chat can come later if your brother should edit his own settings.</td></tr>
+<tr><td>How is a pact set up?</td><td><b>Decided:</b> a setup page served by the app, locked with the existing <code>API_KEY</code>. You fill it in for both of you. Built: <code>/setup</code>.</td><td>Almost no extra work, and strangers can't add numbers. A sign-in link sent through chat can come later if your brother should edit his own settings.</td></tr>
 <tr><td>Keep Service Bus?</td><td><b>Decided:</b> no. One app, the Cosmos inbox and outbox, and a 15-minute scheduled job. Built first, before the pact logic: done.</td><td>Two people don't need a message broker. Saves Service Bus (about $10 a month) and one always-on app.</td></tr>
 <tr><td>When does a day close?</td><td>Local midnight; Done still counts until 9 am next morning.</td><td>A late-night workout reported in the morning shouldn't cost $5.</td></tr>
 <tr><td>Limit on excused days?</td><td>No limit. Each excuse is shown to the partner and counted in the Sunday summary.</td><td>Honour system: visible beats policed.</td></tr>

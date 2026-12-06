@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Daily Reps · Pact setup</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e2e0da;
+    --accent: #2f6f4f; --accent-ink: #fff; --bad: #b3261e; --bad-bg: #fdecea; --note-bg: #eef4f0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161615; --card: #20201f; --ink: #ececea; --muted: #a09f9a; --line: #353532;
+      --accent: #6cbf91; --accent-ink: #0d1f15; --bad: #f2a29b; --bad-bg: #3a1f1c; --note-bg: #1f2a23; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 80px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-top: 16px; }
+  .note { background: var(--note-bg); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
+  .banner { background: var(--bad-bg); color: var(--bad); border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+  .banner.ok { background: var(--note-bg); color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
+  input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .field { margin-bottom: 10px; min-width: 0; }
+  .field.bad input, .field.bad select { border-color: var(--bad); }
+  .err { color: var(--bad); font-size: 13px; margin-top: 3px; }
+  button { font: inherit; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button.link { border: none; background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+  button:disabled { opacity: .55; cursor: default; }
+  .grid { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .member { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .pacts { list-style: none; margin: 0; padding: 0; }
+  .pacts li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .pacts li:first-child { border-top: none; }
+  .week { display: grid; grid-template-columns: 56px 150px 1fr; gap: 6px 10px; align-items: center; }
+  .week .day { font-weight: 600; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pact setup</h1>
+  <p class="muted">Create and edit workout pacts for Daily Reps.</p>
+
+  <!-- Step 1: the API key. It stays in this tab only (sessionStorage) and is sent as x-api-key. -->
+  <section id="gate" class="card hidden">
+    <h2>Enter the API key</h2>
+    <p class="muted">The same <code>API_KEY</code> the app uses (in <code>.env</code> locally, or <code>azd env get-value API_KEY</code> for Azure). It's kept in this browser tab only and forgotten when you close it.</p>
+    <form id="gate-form" class="row">
+      <input id="key" type="password" autocomplete="off" placeholder="API key" style="flex:1;min-width:220px" required>
+      <button class="primary" type="submit">Continue</button>
+    </form>
+    <div id="gate-error" class="banner hidden"></div>
+  </section>
+
+  <section id="list" class="card hidden">
+    <div class="row spread">
+      <h2 style="margin:0">Pacts</h2>
+      <div class="row">
+        <button id="new" class="primary" type="button">New pact</button>
+        <button id="forget" class="link" type="button">Forget key</button>
+      </div>
+    </div>
+    <ul id="pacts" class="pacts" style="margin-top:10px"></ul>
+    <p id="empty" class="muted hidden" style="margin-top:10px">No pacts yet.</p>
+  </section>
+
+  <form id="editor" class="hidden" novalidate>
+    <div class="card">
+      <div class="row spread">
+        <h2 id="editor-title" style="margin:0">New pact</h2>
+        <button id="cancel" class="link" type="button">Back to the list</button>
+      </div>
+      <p class="note" style="margin-top:12px">Saving stores the pact only. Nobody gets a message yet: morning cards and check-ins come in a later step. Every phone must be on the Meta test number's allowed list for messages to reach it later.</p>
+      <div class="field" data-path="name" style="max-width:420px">
+        <label for="pact-name">Pact name</label>
+        <input id="pact-name" maxlength="60" placeholder="Morning crew">
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row spread">
+        <h2 style="margin:0">Members</h2>
+        <button id="add-member" type="button">Add member</button>
+      </div>
+      <p class="muted" style="margin-top:6px">2 to 8 people. Each person's morning card and day follow their own time zone. When someone misses a required day, they owe their stake to the charity their partner picked.</p>
+      <div class="field" data-path="members"></div>
+      <div id="members"></div>
+    </div>
+
+    <div class="card">
+      <h2>The week</h2>
+      <p class="muted">Workout, light and challenge days are required: missing one costs the stake. Optional days never do.</p>
+      <div class="field" data-path="week"></div>
+      <div id="week" class="week"></div>
+    </div>
+
+    <div class="card row spread">
+      <button id="delete" class="danger hidden" type="button">Delete pact</button>
+      <span></span>
+      <button id="save" class="primary" type="submit">Save pact</button>
+    </div>
+    <div id="form-error" class="banner hidden"></div>
+  </form>
+
+  <div id="flash" class="banner ok hidden"></div>
+</main>
+
+<datalist id="zones"></datalist>
+
+<script>
+(() => {
+  const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  const DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+  const SLOTS = { workout: 'Workout', light: 'Light', challenge: 'Challenge', optional: 'Optional' };
+  const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'CAD', 'AUD'];
+  const DEFAULT_WEEK = {
+    mon: { slot: 'workout', label: 'Workout A' }, tue: { slot: 'workout', label: 'Workout B' },
+    wed: { slot: 'light', label: 'Light: brisk walk' }, thu: { slot: 'workout', label: 'Workout C' },
+    fri: { slot: 'optional', label: 'Optional' }, sat: { slot: 'challenge', label: 'Challenge' },
+    sun: { slot: 'optional', label: 'Optional' },
+  };
+  const KEY = 'dailyReps.apiKey';
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (el, on) => el.classList.toggle('hidden', !on);
+
+  /** Build elements without innerHTML, so names and phones are never parsed as HTML. */
+  function h(tag, attrs = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c != null) el.append(c);
+    return el;
+  }
+
+  // ---- API -------------------------------------------------------------------------------
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: { 'x-api-key': sessionStorage.getItem(KEY) || '', ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = res.status === 204 ? null : await res.json().catch(() => null);
+    if (res.status === 401) {
+      sessionStorage.removeItem(KEY);
+      gate('That key was refused. Check it and try again.');
+      throw Object.assign(new Error('unauthorized'), { handled: true });
+    }
+    return { status: res.status, data };
+  }
+
+  // ---- Screens ---------------------------------------------------------------------------
+  function gate(message) {
+    show($('gate'), true); show($('list'), false); show($('editor'), false);
+    $('gate-error').textContent = message || '';
+    show($('gate-error'), !!message);
+    $('key').focus();
+  }
+
+  function flash(text) {
+    $('flash').textContent = text;
+    show($('flash'), !!text);
+  }
+
+  async function showList() {
+    show($('gate'), false); show($('editor'), false); show($('list'), true);
+    let res;
+    try { res = await api('GET', '/api/pacts'); } catch (e) { if (!e.handled) flash('Could not reach the app: ' + e.message); return; }
+    if (res.status !== 200) { flash('Could not load pacts (HTTP ' + res.status + ').'); return; }
+    const ul = $('pacts');
+    ul.replaceChildren();
+    for (const p of res.data.pacts) {
+      ul.append(h('li', {},
+        h('div', {}, h('h3', {}, p.name), h('div', { class: 'muted' }, p.members.map((m) => m.name).join(', '))),
+        h('button', { type: 'button', onclick: () => edit(p) }, 'Edit')));
+    }
+    show($('empty'), res.data.pacts.length === 0);
+  }
+
+  // ---- Editor ----------------------------------------------------------------------------
+  let draft;   // { id?, version?, name, members[], week }
+
+  function blankMember() {
+    const first = draft && draft.members[0];
+    return {
+      name: '', phone: '', timeZone: first ? first.timeZone : localZone, morningCard: first ? first.morningCard : '06:30',
+      charity: { name: '', url: '' }, stake: { amount: first ? first.stake.amount : 5, currency: first ? first.stake.currency : 'USD' },
+    };
+  }
+
+  function edit(pact) {
+    flash('');
+    draft = pact
+      ? JSON.parse(JSON.stringify({ id: pact.id, version: pact.version, name: pact.name, members: pact.members, week: pact.week }))
+      : { name: '', members: [], week: JSON.parse(JSON.stringify(DEFAULT_WEEK)) };
+    if (!pact) draft.members = [blankMember(), blankMember()];
+    for (const m of draft.members) m.charity.url = m.charity.url || '';
+    $('editor-title').textContent = pact ? 'Edit ' + pact.name : 'New pact';
+    $('pact-name').value = draft.name;
+    show($('delete'), !!pact);
+    show($('list'), false); show($('editor'), true);
+    renderMembers(); renderWeek(); clearErrors();
+    $('pact-name').focus();
+  }
+
+  function input(path, value, set, attrs = {}) {
+    return h('input', { value: value == null ? '' : String(value), oninput: (e) => set(e.target.value), 'data-for': path, ...attrs });
+  }
+
+  function field(path, label, control) {
+    const id = 'f-' + path.replace(/\./g, '-');
+    control.id = id;
+    return h('div', { class: 'field', 'data-path': path }, h('label', { for: id }, label), control);
+  }
+
+  function renderMembers() {
+    const box = $('members');
+    box.replaceChildren();
+    draft.members.forEach((m, i) => {
+      const p = 'members.' + i;
+      const currency = h('select', { onchange: (e) => (m.stake.currency = e.target.value) },
+        CURRENCIES.map((c) => h('option', { value: c, selected: c === m.stake.currency }, c)));
+      box.append(h('div', { class: 'member' },
+        h('div', { class: 'row spread', style: 'margin-bottom:8px' },
+          h('h3', {}, 'Member ' + (i + 1)),
+          h('button', { type: 'button', class: 'link', disabled: draft.members.length <= 2, onclick: () => { draft.members.splice(i, 1); renderMembers(); clearErrors(); } }, 'Remove')),
+        h('div', { class: 'grid' },
+          field(p + '.name', 'Name', input(p + '.name', m.name, (v) => (m.name = v), { maxlength: 40, autocomplete: 'off' })),
+          field(p + '.phone', 'Phone, with country code', input(p + '.phone', m.phone, (v) => (m.phone = v), { inputmode: 'tel', placeholder: '15551234567', autocomplete: 'off' })),
+          field(p + '.timeZone', 'Time zone', input(p + '.timeZone', m.timeZone, (v) => (m.timeZone = v), { list: 'zones', autocomplete: 'off' })),
+          field(p + '.morningCard', 'Morning card at', input(p + '.morningCard', m.morningCard, (v) => (m.morningCard = v), { type: 'time' }))),
+        h('div', { class: 'grid' },
+          field(p + '.charity.name', 'Charity their partner donates to', input(p + '.charity.name', m.charity.name, (v) => (m.charity.name = v), { maxlength: 100 })),
+          field(p + '.charity.url', 'Charity link (optional)', input(p + '.charity.url', m.charity.url, (v) => (m.charity.url = v), { type: 'url', placeholder: 'https://' })),
+          field(p + '.stake.amount', 'Stake per missed day', input(p + '.stake.amount', m.stake.amount, (v) => (m.stake.amount = v), { type: 'number', min: '0', step: 'any' })),
+          field(p + '.stake.currency', 'Currency', currency))));
+    });
+    $('add-member').disabled = draft.members.length >= 8;
+  }
+
+  function renderWeek() {
+    const box = $('week');
+    box.replaceChildren(h('div', { class: 'muted' }, 'Day'), h('div', { class: 'muted' }, 'Kind'), h('div', { class: 'muted' }, 'What to do'));
+    for (const d of DAYS) {
+      const day = draft.week[d];
+      box.append(
+        h('div', { class: 'day' }, DAY_NAMES[d]),
+        h('div', { class: 'field', 'data-path': 'week.' + d + '.slot', style: 'margin:0' },
+          h('select', { 'aria-label': DAY_NAMES[d] + ' kind', onchange: (e) => (day.slot = e.target.value) },
+            Object.entries(SLOTS).map(([v, t]) => h('option', { value: v, selected: v === day.slot }, t)))),
+        h('div', { class: 'field', 'data-path': 'week.' + d + '.label', style: 'margin:0' },
+          input('week.' + d + '.label', day.label, (v) => (day.label = v), { maxlength: 60, 'aria-label': DAY_NAMES[d] + ' plan', placeholder: DEFAULT_WEEK[d].label })));
+    }
+  }
+
+  function clearErrors() {
+    document.querySelectorAll('.field.bad').forEach((f) => f.classList.remove('bad'));
+    document.querySelectorAll('.err').forEach((e) => e.remove());
+    show($('form-error'), false);
+  }
+
+  /** Put each server issue under its field; issues with no matching field go in the banner. */
+  function showIssues(issues, fallback) {
+    clearErrors();
+    const loose = [];
+    let first;
+    for (const { path, message } of issues || []) {
+      const f = document.querySelector('.field[data-path="' + CSS.escape(path) + '"]');
+      if (!f) { loose.push(message); continue; }
+      f.classList.add('bad');
+      f.append(h('div', { class: 'err' }, message));
+      first = first || f;
+    }
+    if (loose.length || (!first && fallback)) {
+      $('form-error').textContent = loose.length ? loose.join(' ') : fallback;
+      show($('form-error'), true);
+    }
+    (first || $('form-error')).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    draft.name = $('pact-name').value;
+    const body = { name: draft.name, members: draft.members, week: draft.week };
+    const btn = $('save');
+    btn.disabled = true;
+    try {
+      const res = draft.id
+        ? await api('PUT', '/api/pacts/' + encodeURIComponent(draft.id), { ...body, version: draft.version })
+        : await api('POST', '/api/pacts', body);
+      if (res.status === 200 || res.status === 201) {
+        await showList();
+        flash('Saved "' + res.data.name + '".');
+        return;
+      }
+      const d = res.data || {};
+      showIssues(d.issues, d.message || 'Save failed (HTTP ' + res.status + ').');
+    } catch (err) {
+      if (!err.handled) showIssues([], 'Could not reach the app: ' + err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function remove() {
+    if (!confirm('Delete "' + draft.name + '"? This cannot be undone.')) return;
+    try {
+      const res = await api('DELETE', '/api/pacts/' + encodeURIComponent(draft.id));
+      if (res.status !== 204 && res.status !== 404) return showIssues([], 'Delete failed (HTTP ' + res.status + ').');
+      await showList();
+      flash('Deleted.');
+    } catch (err) {
+      if (!err.handled) showIssues([], 'Could not reach the app: ' + err.message);
+    }
+  }
+
+  // ---- Wire up ---------------------------------------------------------------------------
+  const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [localZone];
+  $('zones').replaceChildren(...zones.map((z) => h('option', { value: z })));
+
+  $('gate-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    sessionStorage.setItem(KEY, $('key').value.trim());
+    $('key').value = '';
+    showList();
+  });
+  $('forget').addEventListener('click', () => { sessionStorage.removeItem(KEY); flash(''); gate(); });
+  $('new').addEventListener('click', () => edit(null));
+  $('cancel').addEventListener('click', () => { flash(''); showList(); });
+  $('add-member').addEventListener('click', () => { draft.members.push(blankMember()); renderMembers(); });
+  $('delete').addEventListener('click', remove);
+  $('editor').addEventListener('submit', save);
+
+  if (sessionStorage.getItem(KEY)) showList(); else gate();
+})();
+</script>
+</body>
+</html>

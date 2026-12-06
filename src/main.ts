@@ -27,7 +27,7 @@ async function main() {
   });
   const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger }), logger);
 
-  const app = buildServer({ config, runner, logger });
+  const app = buildServer({ config, runner, store, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
   logger.info({ store: config.STORE_DRIVER }, 'started');
 

@@ -1,3 +1,4 @@
+import type { Pact, StoredPact } from '../pact/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
 
 export interface MessageRecord {
@@ -53,6 +54,14 @@ export interface Store {
   /** Ids of pending items not touched since `before` (ISO time), oldest first. */
   listStaleWork(box: Box, before: string, limit: number): Promise<string[]>;
   getWork(box: Box, id: string): Promise<WorkItem | undefined>;
+
+  listPacts(): Promise<StoredPact[]>;
+  getPact(id: string): Promise<StoredPact | undefined>;
+  /** Returns false, and changes nothing, if a pact with this id exists. */
+  createPact(pact: Pact): Promise<boolean>;
+  /** Replace only if the stored version is still `version`: 'conflict' means someone saved in between. */
+  replacePact(pact: Pact, version: string): Promise<'ok' | 'conflict' | 'missing'>;
+  deletePact(id: string): Promise<boolean>;
 
   recordSent(r: { wamid: string; to: string; requestId: string; template: string; reference?: string }): Promise<void>;
   recordStatus(s: { wamid: string; status: DeliveryStatus; timestamp: string; errors?: MessageStatus['errors'] }): Promise<void>;

@@ -127,6 +127,7 @@ resource cosmosDb 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024-05-15
 var cosmosContainerSpecs = [
   { name: 'messages', ttl: 0 }
   { name: 'contacts', ttl: 0 }
+  { name: 'pacts', ttl: 0 }
   { name: 'inbox', ttl: 30 * 24 * 3600 }
   { name: 'outbox', ttl: 30 * 24 * 3600 }
 ]
