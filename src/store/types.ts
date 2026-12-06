@@ -20,13 +20,51 @@ export interface ContactRecord {
   lastInboundAt?: string;
 }
 
+export type Box = 'inbox' | 'outbox';
+
+/**
+ * One unit of work in the inbox (webhook events from Meta) or outbox (messages to send).
+ * The id is the dedupe key: a second item with the same id is never created.
+ */
+export interface WorkItem<T = unknown> {
+  id: string;
+  payload: T;
+  state: 'pending' | 'done' | 'failed';
+  /** Attempts started so far, counted when an attempt claims the item. */
+  attempts: number;
+  createdAt: string;
+  /** Set on every change; a pending item whose updatedAt is old has been abandoned (crash, restart, failure). */
+  updatedAt: string;
+  lastError?: string;
+}
+
+export type WorkResult = { state: 'done' } | { state: 'pending' | 'failed'; error: string };
+
 export interface Store {
+  /** Create a pending item. Returns false, and changes nothing, if an item with this id already exists. */
+  addWork<T>(box: Box, id: string, payload: T): Promise<boolean>;
+  /**
+   * Start an attempt. Only a pending item can be claimed, and only if it was never tried or was last
+   * touched before `staleBefore` (ISO time): an attempt in progress is left alone. Of two concurrent
+   * claims, one loses. Bumps attempts and updatedAt. Returns undefined if not claimed.
+   */
+  claimWork<T>(box: Box, id: string, staleBefore: string): Promise<WorkItem<T> | undefined>;
+  finishWork(box: Box, id: string, result: WorkResult): Promise<void>;
+  /** Ids of pending items not touched since `before` (ISO time), oldest first. */
+  listStaleWork(box: Box, before: string, limit: number): Promise<string[]>;
+  getWork(box: Box, id: string): Promise<WorkItem | undefined>;
+
   recordSent(r: { wamid: string; to: string; requestId: string; template: string; reference?: string }): Promise<void>;
   recordStatus(s: { wamid: string; status: DeliveryStatus; timestamp: string; errors?: MessageStatus['errors'] }): Promise<void>;
   getMessage(wamid: string): Promise<MessageRecord | undefined>;
   isOptedOut(phone: string): Promise<boolean>;
   setOptOut(phone: string, optedOut: boolean): Promise<void>;
   recordInbound(phone: string, at: string): Promise<void>;
+}
+
+/** Shared claim rule: pending, and either never tried or idle since `staleBefore`. */
+export function claimable(item: WorkItem, staleBefore: string): boolean {
+  return item.state === 'pending' && (item.attempts === 0 || item.updatedAt < staleBefore);
 }
 
 const RANK: Record<DeliveryStatus, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };

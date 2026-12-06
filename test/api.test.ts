@@ -1,25 +1,34 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { createLogger } from '../src/logger';
-import type { Queue, QueueName } from '../src/queue/types';
+import type { Box } from '../src/store/types';
+import type { SweepResult } from '../src/work/runner';
 import { sign, silentLogger, statusPayload, testConfig, textMessagePayload } from './helpers';
 
-class RecordingQueue implements Queue {
-  sent: Array<{ queue: QueueName; body: unknown; messageId?: string }> = [];
-  async send<T>(queue: QueueName, body: T, opts?: { messageId?: string }) {
-    this.sent.push({ queue, body, messageId: opts?.messageId });
+class RecordingRunner {
+  sent: Array<{ box: Box; id: string; body: unknown }> = [];
+  sweeps = 0;
+  fail = false;
+  async submit(box: Box, id: string, body: unknown) {
+    if (this.fail) throw new Error('cosmos unavailable');
+    const dup = this.sent.some((s) => s.box === box && s.id === id);
+    if (!dup) this.sent.push({ box, id, body });
+    return !dup;
   }
-  subscribe() {}
-  async close() {}
+  async sweep(): Promise<SweepResult> {
+    this.sweeps++;
+    const zero = { done: 0, pending: 0, failed: 0 };
+    return { inbox: zero, outbox: { ...zero, done: 1 } };
+  }
 }
 
 describe('API', () => {
-  let queue: RecordingQueue;
+  let queue: RecordingRunner;
   let app: ReturnType<typeof buildServer>;
 
   beforeEach(() => {
-    queue = new RecordingQueue();
-    app = buildServer({ config: testConfig, queue, logger: silentLogger });
+    queue = new RecordingRunner();
+    app = buildServer({ config: testConfig, runner: queue, logger: silentLogger });
   });
 
   it('GET /healthz', async () => {
@@ -50,7 +59,7 @@ describe('API', () => {
     it('never writes the verify token to the logs, even on a mistyped path', async () => {
       const lines: string[] = [];
       const logger = createLogger('debug', { write: (s: string) => void lines.push(s) });
-      const logged = buildServer({ config: testConfig, queue, logger });
+      const logged = buildServer({ config: testConfig, runner: queue, logger });
       const token = testConfig.WHATSAPP_VERIFY_TOKEN;
       const qs = `hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}&hub_verify_token=${token}`;
 
@@ -65,7 +74,7 @@ describe('API', () => {
   });
 
   describe('webhook delivery', () => {
-    it('rejects an invalid signature and enqueues nothing', async () => {
+    it('rejects an invalid signature and saves nothing', async () => {
       const body = JSON.stringify(statusPayload('wamid.1', 'delivered'));
       const res = await app.inject({
         method: 'POST',
@@ -77,7 +86,7 @@ describe('API', () => {
       expect(queue.sent).toHaveLength(0);
     });
 
-    it('enqueues status events with a dedupe id', async () => {
+    it('saves status events to the inbox with a dedupe id', async () => {
       const body = JSON.stringify(statusPayload('wamid.1', 'delivered'));
       const res = await app.inject({
         method: 'POST',
@@ -88,14 +97,14 @@ describe('API', () => {
       expect(res.statusCode).toBe(200);
       expect(queue.sent).toEqual([
         {
-          queue: 'inbound',
-          messageId: 'status:wamid.1:delivered',
+          box: 'inbox',
+          id: 'status:wamid.1:delivered',
           body: expect.objectContaining({ kind: 'status', wamid: 'wamid.1', status: 'delivered' }),
         },
       ]);
     });
 
-    it('enqueues inbound messages', async () => {
+    it('saves inbound messages to the inbox', async () => {
       const body = JSON.stringify(textMessagePayload('15551234567', 'STOP'));
       await app.inject({
         method: 'POST',
@@ -104,6 +113,18 @@ describe('API', () => {
         payload: body,
       });
       expect(queue.sent[0]?.body).toMatchObject({ kind: 'message', from: '15551234567', text: 'STOP' });
+    });
+
+    it('answers 500 when the inbox cannot be written, so Meta retries', async () => {
+      queue.fail = true;
+      const body = JSON.stringify(statusPayload('wamid.1', 'delivered'));
+      const res = await app.inject({
+        method: 'POST',
+        url: '/webhooks/whatsapp',
+        headers: { 'content-type': 'application/json', 'x-hub-signature-256': sign(body) },
+        payload: body,
+      });
+      expect(res.statusCode).toBe(500);
     });
   });
 
@@ -125,7 +146,7 @@ describe('API', () => {
       expect(res.statusCode).toBe(400);
     });
 
-    it('queues a normalized notification, honoring Idempotency-Key', async () => {
+    it('puts a normalized notification in the outbox, honoring Idempotency-Key', async () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/notifications',
@@ -135,8 +156,8 @@ describe('API', () => {
       expect(res.statusCode).toBe(202);
       expect(res.json()).toEqual({ requestId: 'order-42' });
       expect(queue.sent[0]).toEqual({
-        queue: 'outbound',
-        messageId: 'order-42',
+        box: 'outbox',
+        id: 'order-42',
         body: {
           requestId: 'order-42',
           to: '15551234567',
@@ -147,6 +168,21 @@ describe('API', () => {
           },
         },
       });
+    });
+  });
+
+  describe('POST /internal/tick', () => {
+    it('requires the API key', async () => {
+      const res = await app.inject({ method: 'POST', url: '/internal/tick' });
+      expect(res.statusCode).toBe(401);
+      expect(queue.sweeps).toBe(0);
+    });
+
+    it('runs a sweep and returns the counts', async () => {
+      const res = await app.inject({ method: 'POST', url: '/internal/tick', headers: { 'x-api-key': testConfig.API_KEY } });
+      expect(res.statusCode).toBe(200);
+      expect(queue.sweeps).toBe(1);
+      expect(res.json()).toMatchObject({ outbox: { done: 1 } });
     });
   });
 });

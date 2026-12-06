@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 const schema = z
   .object({
-    ROLE: z.enum(['api', 'worker', 'all']).default('all'),
     PORT: z.coerce.number().int().positive().default(8080),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 
@@ -13,11 +12,6 @@ const schema = z
     WHATSAPP_VERIFY_TOKEN: z.string().min(1),
     API_KEY: z.string().min(16, 'API_KEY must be at least 16 characters'),
 
-    QUEUE_DRIVER: z.enum(['memory', 'servicebus']).default('memory'),
-    SERVICEBUS_NAMESPACE: z.string().optional(),
-    OUTBOUND_QUEUE: z.string().default('outbound'),
-    INBOUND_QUEUE: z.string().default('inbound'),
-
     STORE_DRIVER: z.enum(['memory', 'cosmos']).default('memory'),
     COSMOS_ENDPOINT: z.string().url().optional(),
     COSMOS_DATABASE: z.string().default('whatsapp'),
@@ -25,14 +19,8 @@ const schema = z
     APPLICATIONINSIGHTS_CONNECTION_STRING: z.string().optional(),
   })
   .superRefine((c, ctx) => {
-    if (c.QUEUE_DRIVER === 'servicebus' && !c.SERVICEBUS_NAMESPACE) {
-      ctx.addIssue({ code: 'custom', path: ['SERVICEBUS_NAMESPACE'], message: 'required when QUEUE_DRIVER=servicebus' });
-    }
     if (c.STORE_DRIVER === 'cosmos' && !c.COSMOS_ENDPOINT) {
       ctx.addIssue({ code: 'custom', path: ['COSMOS_ENDPOINT'], message: 'required when STORE_DRIVER=cosmos' });
-    }
-    if (c.QUEUE_DRIVER === 'memory' && c.ROLE !== 'all') {
-      ctx.addIssue({ code: 'custom', path: ['ROLE'], message: 'QUEUE_DRIVER=memory only works with ROLE=all' });
     }
   });
 

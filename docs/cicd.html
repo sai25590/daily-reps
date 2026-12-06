@@ -144,7 +144,7 @@ h3.sub{font-size:19px;margin:0 0 8px}
 <thead><tr><th>Job</th><th>Runs when</th><th>Steps</th></tr></thead>
 <tbody>
 <tr><td>build</td><td>Every pull request (and each new push to it), every push to <code>main</code>, or by hand (<code>workflow_dispatch</code>)</td><td>Checkout, Node 24 with npm cache, <code>npm ci</code>, <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run build</code>.</td></tr>
-<tr><td>deploy</td><td>Only after build passes, only on a push to <code>main</code> or Run workflow on <code>main</code>, and only when <code>AZURE_ENV_NAME</code> is set. Runs in the GitHub environment <code>production</code>, one deploy at a time.</td><td>Checkout. <code>azure/login</code> with OIDC. Install <code>azd</code>. Create a throwaway azd environment, then look up the resource group and registry. <code>azd deploy</code>: build the image in the registry and roll out new revisions of api and worker.</td></tr>
+<tr><td>deploy</td><td>Only after build passes, only on a push to <code>main</code> or Run workflow on <code>main</code>, and only when <code>AZURE_ENV_NAME</code> is set. Runs in the GitHub environment <code>production</code>, one deploy at a time.</td><td>Checkout. <code>azure/login</code> with OIDC. Install <code>azd</code>. Create a throwaway azd environment, then look up the resource group and registry. <code>azd deploy</code>: build the image in the registry and roll out a new revision of the app. Then point the scheduled job at the same image.</td></tr>
 </tbody>
 </table>
 </div>
@@ -211,8 +211,8 @@ h3.sub{font-size:19px;margin:0 0 8px}
 <div>
 <h3 class="sub">Two limits worth knowing</h3>
 <ul class="terms">
-<li><b><code>/healthz</code> only proves the server started.</b> It doesn't check Service Bus, Cosmos DB or Meta. A version that starts but can't reach Meta would still get traffic. A deeper check could test those, at the cost of a slower, more fragile switch.</li>
-<li><b>The worker has no probes,</b> because it has no web endpoint. Azure counts it healthy once the container runs. For a short while the old and new workers both read the queues, which is safe: Service Bus gives each message to one reader at a time.</li>
+<li><b><code>/healthz</code> only proves the server started.</b> It doesn't check Cosmos DB or Meta. A version that starts but can't reach Meta would still get traffic. A deeper check could test those, at the cost of a slower, more fragile switch.</li>
+<li><b>Old and new versions overlap for a moment.</b> Both can pick up pending work during the switch, which is safe: an inbox or outbox item is claimed before each attempt, so only one of them runs it. Work cut off when the old version stops stays pending and is retried by the next tick.</li>
 </ul>
 <p class="note">Why it matters: at every moment at least one healthy api revision is serving, so callers and Meta's webhooks never hit a gap.</p>
 </div>
@@ -278,7 +278,7 @@ const S=[
 ['deploy>entra','Trade it with Entra ID','azure/login sends the JWT to Entra ID. The federated credential on daily-reps-github checks issuer, subject and audience.'],
 ['entra>deploy','Azure access token','Entra ID returns an access token, valid for about an hour. Nothing was stored in GitHub to get it.'],
 ['deploy>acr','Build the image in Azure','The job looks up the resource group and registry, then azd deploy uploads the source and the registry builds the Docker image.'],
-['acr>apps','New revisions','azd points api and worker at the new image. Each gets a new revision.'],
+['acr>apps','New revision','azd points the app at the new image, which gets a new revision. A last step moves the scheduled job to the same image.'],
 ['@apps','Traffic moves over','Once the new revision passes its health checks, it gets 100% of traffic and the old one is switched off. No downtime.']]},
 {n:'Pull request',steps:[
 ['dev>repo','Push a branch, open a PR','Work that isn\'t ready to ship goes on a branch.'],
@@ -312,7 +312,7 @@ oidc:{c:2,r:1,t:'GitHub OIDC',s:'token issuer'},
 deploy:{c:3,tall:[0,1],t:'deploy job',s:'env: production'},
 entra:{c:4,r:1,t:'Entra ID',s:'federated credential'},
 acr:{c:5,r:0,t:'Registry',s:'remote build'},
-apps:{c:5,r:1,t:'Container Apps',s:'api · worker'},
+apps:{c:5,r:1,t:'Container Apps',s:'app · scheduled job'},
 kv:{c:5,r:2,t:'Key Vault',s:'secrets'}};
 const BLUE=new Set(['dev>kv','kv>apps']),BOTH=new Set(['deploy>oidc','deploy>entra']);
 const svg=document.getElementById('map'),wrap=document.getElementById('figwrap'),fig=document.getElementById('fig');

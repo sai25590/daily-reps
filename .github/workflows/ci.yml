@@ -62,3 +62,16 @@ jobs:
           azd env set AZURE_CONTAINER_REGISTRY_ENDPOINT "$(az acr list -g "$RG" --query '[0].loginServer' -o tsv)"
       - name: Deploy
         run: azd deploy --no-prompt
+      # The scheduled job runs the app's image (dist/tick.js). azd only updates the app, so move the job too.
+      - name: Point the scheduled job at the new image
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          RG="rg-$AZURE_ENV_NAME"
+          IMG=$(az containerapp list -g "$RG" --query "[?tags.\"azd-service-name\"=='api'].properties.template.containers[0].image | [0]" -o tsv)
+          JOB=$(az containerapp job list -g "$RG" --query "[?starts_with(name, 'job-tick-')].name | [0]" -o tsv)
+          if [ -n "$JOB" ] && [ -n "$IMG" ]; then
+            az containerapp job update -n "$JOB" -g "$RG" --image "$IMG" --output none
+            echo "Scheduled job $JOB now runs $IMG"
+          else
+            echo "No scheduled job yet; run azd provision once to create it."
+          fi

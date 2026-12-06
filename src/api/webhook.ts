@@ -4,7 +4,7 @@ import { isValidSignature, safeEqual } from '../whatsapp/signature';
 import { extractEvents, type WebhookPayload } from '../whatsapp/types';
 import type { ApiDeps } from './server';
 
-export function registerWebhookRoutes(app: FastifyInstance, { config, queue }: ApiDeps) {
+export function registerWebhookRoutes(app: FastifyInstance, { config, runner }: ApiDeps) {
   // Meta's one-time verification handshake when you save the webhook URL.
   app.get<{ Querystring: Record<string, string | undefined> }>('/webhooks/whatsapp', async (req, reply) => {
     const q = req.query;
@@ -14,7 +14,7 @@ export function registerWebhookRoutes(app: FastifyInstance, { config, queue }: A
     return reply.code(403).send();
   });
 
-  // Event delivery. Verify, enqueue, ack fast; all processing happens in the worker.
+  // Event delivery. Verify, save to the inbox, answer 200; each event is then handled in the background.
   app.post('/webhooks/whatsapp', async (req, reply) => {
     if (!req.rawBody || !isValidSignature(req.rawBody, req.headers['x-hub-signature-256'] as string | undefined, config.WHATSAPP_APP_SECRET)) {
       req.log.warn('rejected webhook with invalid signature');
@@ -25,11 +25,11 @@ export function registerWebhookRoutes(app: FastifyInstance, { config, queue }: A
     if (payload?.object !== 'whatsapp_business_account') return reply.code(200).send();
 
     const events = extractEvents(payload);
-    // If enqueueing fails we return 5xx so Meta retries the delivery.
-    await Promise.all(events.map(({ dedupeId, event }) => queue.send('inbound', event, { messageId: dedupeId })));
+    // If saving fails we return 5xx so Meta retries the delivery. A repeat delivery has the same ids and is saved once.
+    await Promise.all(events.map(({ dedupeId, event }) => runner.submit('inbox', dedupeId, event)));
     req.log.info(
       { count: events.length, kinds: events.map((e) => e.event.kind), from: events.map((e) => (e.event.kind === 'message' ? maskPhone(e.event.from) : undefined)).filter(Boolean) },
-      'webhook events enqueued',
+      'webhook events saved',
     );
     return reply.code(200).send();
   });

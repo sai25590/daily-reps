@@ -1,9 +1,52 @@
-import type { ContactRecord, MessageRecord, Store } from './types';
-import { applyStatus } from './types';
+import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import { applyStatus, claimable } from './types';
 
+/** In-process store for local development and tests. Not durable. */
 export class MemoryStore implements Store {
   readonly messages = new Map<string, MessageRecord>();
   readonly contacts = new Map<string, ContactRecord>();
+  readonly work: Record<Box, Map<string, WorkItem>> = { inbox: new Map(), outbox: new Map() };
+
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
+  async addWork<T>(box: Box, id: string, payload: T): Promise<boolean> {
+    if (this.work[box].has(id)) return false;
+    const at = this.now().toISOString();
+    this.work[box].set(id, { id, payload, state: 'pending', attempts: 0, createdAt: at, updatedAt: at });
+    return true;
+  }
+
+  async claimWork<T>(box: Box, id: string, staleBefore: string): Promise<WorkItem<T> | undefined> {
+    const item = this.work[box].get(id);
+    if (!item || !claimable(item, staleBefore)) return undefined;
+    const claimed = { ...item, attempts: item.attempts + 1, updatedAt: this.now().toISOString() };
+    this.work[box].set(id, claimed);
+    return claimed as WorkItem<T>;
+  }
+
+  async finishWork(box: Box, id: string, result: WorkResult): Promise<void> {
+    const item = this.work[box].get(id);
+    if (!item) return;
+    const { lastError: _drop, ...rest } = item;
+    this.work[box].set(id, {
+      ...rest,
+      state: result.state,
+      updatedAt: this.now().toISOString(),
+      ...(result.state === 'done' ? {} : { lastError: result.error }),
+    });
+  }
+
+  async listStaleWork(box: Box, before: string, limit: number): Promise<string[]> {
+    return [...this.work[box].values()]
+      .filter((w) => w.state === 'pending' && w.updatedAt < before)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+      .slice(0, limit)
+      .map((w) => w.id);
+  }
+
+  async getWork(box: Box, id: string) {
+    return this.work[box].get(id);
+  }
 
   async recordSent(r: Parameters<Store['recordSent']>[0]): Promise<void> {
     const existing = this.messages.get(r.wamid) ?? { id: r.wamid, statuses: {} };

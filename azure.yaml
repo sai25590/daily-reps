@@ -5,15 +5,17 @@ metadata:
 infra:
   provider: bicep
   path: infra
+hooks:
+  preprovision:
+    windows:
+      shell: pwsh
+      run: ./infra/hooks/current-image.ps1
+    posix:
+      shell: sh
+      run: ./infra/hooks/current-image.sh
 services:
+  # The one app. Still called "api" so the Container App, its URL and Meta's webhook setting stay the same.
   api:
-    project: .
-    language: ts
-    host: containerapp
-    docker:
-      path: Dockerfile
-      remoteBuild: true
-  worker:
     project: .
     language: ts
     host: containerapp

@@ -15,5 +15,5 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node package.json ./
 USER node
 EXPOSE 8080
-# ROLE env var selects api | worker
+# The app. The scheduled job runs the same image with `node dist/tick.js` instead.
 CMD ["node", "dist/main.js"]

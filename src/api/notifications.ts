@@ -23,7 +23,7 @@ const bodySchema = z.object({
   reference: z.string().max(200).optional(),
 });
 
-export function registerNotificationRoutes(app: FastifyInstance, { config, queue }: ApiDeps) {
+export function registerNotificationRoutes(app: FastifyInstance, { config, runner }: ApiDeps) {
   app.post('/api/notifications', async (req, reply) => {
     if (!safeEqual(req.headers['x-api-key'] as string | undefined, config.API_KEY)) {
       return reply.code(401).send({ error: 'unauthorized' });
@@ -51,8 +51,11 @@ export function registerNotificationRoutes(app: FastifyInstance, { config, queue
       template: { name: template.name, language: template.language, ...(components ? { components } : {}) },
       ...(reference ? { reference } : {}),
     };
-    await queue.send('outbound', msg, { messageId: requestId });
-    req.log.info({ requestId, to: maskPhone(to), template: template.name }, 'notification queued');
+    const created = await runner.submit('outbox', requestId, msg);
+    req.log.info(
+      { requestId, to: maskPhone(to), template: template.name },
+      created ? 'notification queued' : 'duplicate Idempotency-Key; not sent again',
+    );
     return reply.code(202).send({ requestId });
   });
 }

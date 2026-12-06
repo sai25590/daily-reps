@@ -3,15 +3,17 @@
 Workout routines delivered over WhatsApp. Sends notifications through the official **Meta WhatsApp Cloud API** and runs on **Azure Container Apps**.
 
 ```
-caller ──POST /api/notifications──► api ──► Service Bus "outbound" ──► worker ──► Graph API /messages
-Meta   ──POST /webhooks/whatsapp ──► api ──► Service Bus "inbound"  ──► worker ──► Cosmos DB (status, opt-outs)
+caller ──POST /api/notifications──► app ──► Cosmos "outbox" ──► Graph API /messages
+Meta   ──POST /webhooks/whatsapp ──► app ──► Cosmos "inbox"  ──► Cosmos DB (status, opt-outs)
+scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending
 ```
 
-- **api** checks the webhook signature, validates requests, puts them on a queue and returns immediately. It never calls Meta itself.
-- **worker** sends messages, retrying with backoff on throttling and 5xx errors. Permanent failures go to the dead-letter queue. It records delivery statuses (sent → delivered → read / failed) and handles `STOP`/`START` opt-outs.
-- Both run from one image, chosen by `ROLE=api|worker`. Locally, `ROLE=all` with in-memory queue and store needs no Azure resources.
+- **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`.
+- **The inbox and outbox are why nothing gets lost.** Each item is marked done when it succeeds. If a send fails, or a restart cuts it off, the item stays *pending*. Every item has an id (the `Idempotency-Key`, or Meta's message id), and a second item with the same id is never created, so nothing is sent or handled twice.
+- **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
+- Locally, an in-memory store needs no Azure resources.
 
-For an animated walkthrough of the architecture (sending, statuses, STOP, retries, dead-letter, duplicates), open [docs/architecture.html](docs/architecture.html) in a browser.
+For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) is the plan for what comes next (the workout pact).
 
 ## 1. Meta setup (one time)
 
@@ -50,7 +52,8 @@ npm install
 | `WHATSAPP_ACCESS_TOKEN` | Meta → API Setup (temporary) or a system user (permanent) | **Meta** authenticates *this server* with it on every send |
 | `WHATSAPP_APP_SECRET` | Meta → App settings → Basic | The server checks that incoming webhooks really come from Meta |
 | `WHATSAPP_VERIFY_TOKEN` | **You make it up** (random string) | Meta sends it once, when you register the webhook URL, to prove the URL is yours. Paste the same value into Meta's **Verify token** field |
-| `API_KEY` | **You make it up** (random, 16+ chars) | Protects *your own* `/api/notifications` endpoint. The server compares the `x-api-key` header with this value. Meta never sees it |
+| `API_KEY` | **You make it up** (random, 16+ chars) | Protects *your own* endpoints: `/api/notifications`, and `/internal/tick`, which the scheduled job calls in Azure. The server compares the `x-api-key` header with this value. Meta never sees it |
+| `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses and opt-outs are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
 
 Generate the two made-up values with:
 
@@ -131,9 +134,17 @@ The tunnel URL changes each time unless you create a persistent tunnel (`devtunn
 |---|---|
 | `No connection could be made because the target machine actively refused it` | The server isn't running. Start `npm run dev` in one terminal and send requests from a second one. |
 | `401` from `/api/notifications` | The `x-api-key` header doesn't match `API_KEY` in `.env`. Restart `npm run dev` after editing `.env`. |
-| `202`, but the log shows `duplicate messageId; not delivered again` | You reused an `Idempotency-Key`. Use a new one (`test-2`, `test-3`, …). |
+| `202`, but the log shows `duplicate Idempotency-Key; not sent again` | You reused an `Idempotency-Key`. Use a new one (`test-2`, `test-3`, …). |
 | `(#131030) Recipient phone number not in allowed list` | The test number can only message verified recipients. Meta → API Setup → **To** → **Manage phone number list** → add and verify the number. Make sure `to` includes the country code. |
-| `message dead-lettered` | Meta rejected the send permanently, so it isn't retried. The `err` field in the same log line gives the reason. |
+| `work item failed` | Meta rejected the send permanently (or it failed 5 times), so it isn't retried. The `err` field in the same log line gives the reason. |
+| `work item failed; the next sweep retries it` | A temporary failure, such as Meta being slow. In Azure the scheduled job retries it within 15 minutes. Locally nothing calls `/internal/tick`; call it yourself (below) to retry. |
+
+To run a retry sweep locally, as the scheduled job does in Azure (`$apiKey` / `$API_KEY` as in 2.2):
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/internal/tick -Headers @{ 'x-api-key' = $apiKey }
+# → inbox / outbox counts: done, pending, failed
+```
 
 ### 2.4 Tests
 
@@ -148,7 +159,7 @@ Before you start:
 - Use the **permanent** token (section 1, step 4). A 24-hour token stops working shortly after you deploy.
 - Make sure local sending works (section 2.2). Deploy uses the same values as `.env`.
 
-Costs roughly **$20–40/month**, mostly Service Bus Standard, the api replica that is always running, and the container registry. Docker is not needed locally, because the image is built in Azure (ACR remote build).
+Costs roughly **$10–20/month**, mostly the app replica that is always running and the container registry. The scheduled job and Cosmos DB (serverless) cost cents at this volume. These are estimates. Docker is not needed locally, because the image is built in Azure (ACR remote build).
 
 ### 3.1 Tools and sign-in (once)
 
@@ -185,9 +196,15 @@ azd provision --preview   # lists what would be created; changes nothing
 azd up                    # provision + build + deploy, about 10–15 minutes
 ```
 
-`azd up` provisions everything in `infra/` (Bicep), builds the image in ACR and deploys both container apps. At the end it prints `WEBHOOK_URL` and `API_URL`. Run `azd env get-values` to see them again.
+`azd up` provisions everything in `infra/` (Bicep), builds the image in ACR and deploys the app. At the end it prints `WEBHOOK_URL` and `API_URL`. Run `azd env get-values` to see them again.
 
-To redeploy after a code change, run `azd deploy`. After a change in `infra/`, run `azd provision`.
+**On a brand-new environment, run `azd provision` once more after the first `azd up`.** The scheduled job runs the app's image, and on the very first provision no image exists yet, so the job is only created on the next provision.
+
+To redeploy after a code change, push to `main` (section 4) or run `azd deploy`. After a change in `infra/`, run `azd provision`.
+
+**Why `azd provision` doesn't roll the app back:** CI deploys new images without updating your local azd environment, so the image name stored there goes out of date. Before every provision, a hook (`infra/hooks/current-image.*`) looks up the image the app is running and stores it, so provisioning keeps it and gives the same image to the scheduled job.
+
+**After a manual `azd deploy`**, the scheduled job still runs the previous image. That's harmless (it only calls `/internal/tick`), and the next CI deploy or `azd provision` brings it up to date.
 
 ### 3.4 Point Meta at Azure
 
@@ -204,24 +221,28 @@ To redeploy after a code change, run `azd deploy`. After a change in `infra/`, r
 
 ### 3.5 Where to see the logs
 
-There are two apps: **api** (`ca-api-*`) receives requests and webhooks; **worker** (`ca-worker-*`) does the sending and processing. A message's journey shows up in both:
+The app (`ca-api-*`; the name is from before it did everything) logs a message's whole journey. The scheduled job (`job-tick-*`) logs one line per run.
 
-| Log line | App | Meaning |
+| Log line | Where | Meaning |
 |---|---|---|
-| `notification queued` | api | Your `/api/notifications` request was accepted |
-| `notification sent` | worker | Meta accepted the message |
-| `message dead-lettered` | worker | Meta rejected it permanently; `err` says why |
-| `webhook events enqueued` | api | A webhook from Meta arrived and passed the signature check |
-| `inbound message received` / status lines | worker | The webhook was processed |
+| `notification queued` | app | Your `/api/notifications` request was saved to the outbox |
+| `notification sent` | app | Meta accepted the message |
+| `work item failed; the next sweep retries it` | app | A temporary failure; the next tick retries it |
+| `work item failed` | app | Given up: a permanent error or 5 failed attempts; `err` says why |
+| `webhook events saved` | app | A webhook from Meta passed the signature check and was saved to the inbox |
+| `inbound message received` / `delivery status` | app | The webhook was processed |
+| `tick` | app | A sweep ran; `result` has the counts per box |
+| `tick done` / `tick failed` | job | The job's call to `/internal/tick` |
 
 **Terminal (live):**
 ```powershell
 az containerapp logs show -n <ca-api-name> -g rg-daily-reps-dev --follow --format text
-az containerapp logs show -n <ca-worker-name> -g rg-daily-reps-dev --follow --format text
 ```
-Use `--tail 50` instead of `--follow` for the last 50 lines. `az containerapp list -g rg-daily-reps-dev -o table` lists the app names.
+Use `--tail 50` instead of `--follow` for the last 50 lines. `az containerapp list -g rg-daily-reps-dev -o table` lists the app name. For the job's runs: `az containerapp job execution list -n <job-tick-name> -g rg-daily-reps-dev -o table`.
 
-**Azure Portal (live):** [portal.azure.com](https://portal.azure.com) → resource group `rg-daily-reps-dev` → open `ca-api-…` or `ca-worker-…` → **Monitoring → Log stream**.
+**Azure Portal (live):** [portal.azure.com](https://portal.azure.com) → resource group `rg-daily-reps-dev` → open `ca-api-…` → **Monitoring → Log stream**. For the job, open `job-tick-…` → **Execution history**.
+
+**What's stuck or failed:** Cosmos DB `cosmos-…` → **Data Explorer** → `whatsapp` → `outbox` (or `inbox`) → **New SQL Query**: `SELECT * FROM c WHERE c.state != "done"`. `lastError` says what went wrong. Items are deleted automatically 30 days after their last change.
 
 **Azure Portal (history and search):** in the same app, go to **Monitoring → Logs**, close the query picker, and run:
 ```kusto
@@ -240,18 +261,18 @@ What gets created (resource group `rg-<env>`):
 
 | Resource | Purpose |
 |---|---|
-| Container Apps env + `ca-api-*`, `ca-worker-*` | api (public HTTPS, min 1 replica), worker (no ingress, scales on queue depth) |
-| User-assigned managed identity | Used by both apps for ACR, Key Vault, Service Bus and Cosmos. No connection strings or keys anywhere |
-| Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the apps, not copied into them) |
-| Service Bus (Standard) | `outbound` / `inbound` queues with duplicate detection, 10 delivery attempts, then dead-letter |
-| Cosmos DB (serverless) | `messages` (status per wamid), `contacts` (opt-out, last inbound time) |
+| Container Apps env + `ca-api-*` | The app: public HTTPS, always at least 1 replica so Meta's webhooks never wait for a cold start, up to 5 |
+| Container Apps Job `job-tick-*` | The scheduled job: every 15 minutes (UTC) it runs the app image with `node dist/tick.js`, which calls `POST /internal/tick` and exits. Billed only for the seconds it runs |
+| User-assigned managed identity | Used by the app and the job for ACR, Key Vault and Cosmos. No connection strings or keys anywhere |
+| Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
+| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
 
 **Rotating a secret** (for example a new access token, or a new verify token):
 1. Put the new value in `.env` and run `azd env set <KEY> <value>`. The `foreach` loop in 3.2 does this for all keys.
 2. Run `azd provision` to write it to Key Vault. (`azd deploy` alone doesn't touch secrets.)
-3. The apps cache Key Vault values for up to about 30 minutes. To use the new value right away, restart both apps:
+3. The app caches Key Vault values for up to about 30 minutes. To use the new value right away, restart it:
    ```powershell
    foreach ($app in az containerapp list -g rg-daily-reps-dev --query "[].name" -o tsv) {
      $rev = az containerapp show -n $app -g rg-daily-reps-dev --query properties.latestRevisionName -o tsv
@@ -260,22 +281,22 @@ What gets created (resource group `rg-<env>`):
    ```
 4. **Verify token only:** also paste the new value into Meta → Configure Webhooks → **Verify token** and click **Verify and save**. Meta only uses it for that handshake, so the existing subscription keeps working in the meantime.
 
-Your own `az login` account can't read Key Vault secrets, by design. Only the apps' managed identity can.
+Your own `az login` account can't read Key Vault secrets, by design. Only the managed identity can.
 
-**Local dev against Azure resources:** set `QUEUE_DRIVER=servicebus`, `STORE_DRIVER=cosmos` and the endpoints from `azd env get-values` in `.env`. Your `az login` identity was given access during provisioning. Run the api and worker separately with `ROLE=api` and `ROLE=worker`.
+**Local dev against Azure resources:** set `STORE_DRIVER=cosmos` and `COSMOS_ENDPOINT` (from `azd env get-values`) in `.env`. Your `az login` identity was given access during provisioning. Careful: the local server then shares the inbox and outbox with Azure, so either one may pick up the other's pending items.
 
 ## 4. CI/CD (GitHub Actions)
 
 For an animated walkthrough of the pipeline (push to main, pull requests, failing tests, OIDC sign-in, provisioning, rollback), open [docs/cicd.html](docs/cicd.html) in a browser.
 
-`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the secrets and variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`.
+`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the secrets and variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`, then points the scheduled job at the new image (azd only updates the app).
 
 To redeploy without a new commit: **Actions** → **ci** (left sidebar) → **Run workflow** → branch `main`. Pull requests only build; they never deploy.
 
 **How GitHub signs in to Azure:** GitHub gets a short-lived token from Azure for each run, through OIDC (a "federated credential"). No Azure password or key is stored in GitHub.
 
 **What it can do:** the app registration `daily-reps-github` has:
-- **Contributor** on `rg-daily-reps-dev` only, so it can build the image and update the container apps;
+- **Contributor** on `rg-daily-reps-dev` only, so it can build the image and update the app and the scheduled job;
 - **Reader** on the subscription, so `azd` can find the environment's resources.
 
 **Infrastructure and secrets stay out of CI:** changes to `infra/` and to secrets are still a deliberate `azd provision` from your machine, so the WhatsApp secrets never live in GitHub. That's why:
@@ -306,28 +327,32 @@ gh variable set AZURE_LOCATION -R $REPO -b eastus2
 
 **Secrets vs variables:** the client, tenant and subscription IDs aren't credentials; without the federated credential, which only accepts this repo's `production` environment, they grant nothing. They're still stored as **secrets** so that GitHub masks them as `***` in workflow logs, which anyone can read in a public repo. The environment name and region are plain **variables**, and `AZURE_ENV_NAME` also switches deploy on or off. You can see both under repo **Settings → Secrets and variables → Actions**.
 
-**One deploy at a time:** the deploy job uses a `concurrency` group, so two quick pushes queue up instead of updating the container apps at the same moment (which fails with `409 ContainerAppOperationInProgress`).
+**One deploy at a time:** the deploy job uses a `concurrency` group, so two quick pushes queue up instead of updating the app at the same moment (which fails with `409 ContainerAppOperationInProgress`).
 
 ## Layout
 
 ```
 src/
-  main.ts               entry; wires drivers by env and starts api and/or worker
+  main.ts               entry: wires the store, runner and HTTP server
+  tick.ts               entry for the scheduled job: POST /internal/tick, then exit
   config.ts             zod-validated env
-  api/                  Fastify server, webhook (verify + signature), notifications endpoint
-  worker/               outbound send + inbound status/opt-out handlers  ← add business logic here
+  api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick
+  work/                 handlers.ts: what to do with an inbox / outbox item  ← add business logic here
+                        runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
   whatsapp/             Graph API client (retry/backoff), webhook types, signature check
-  queue/                Queue interface: memory | Service Bus
-  store/                Store interface: memory | Cosmos DB
+  store/                Store interface (inbox, outbox, statuses, contacts): memory | Cosmos DB
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
+  hooks/                preprovision hook: keep the running image when provisioning
 ```
 
 ## Notes and best practices built in
 
 - Webhook signatures (`X-Hub-Signature-256`) are checked with HMAC-SHA256 over the **raw** body, using a timing-safe compare.
-- The webhook returns 200 only after the events are safely queued. If queueing fails it returns 5xx, so Meta retries the delivery.
-- Webhooks can be delivered more than once and in any order. Duplicates are dropped by Service Bus duplicate detection, and status updates are stored so that replaying them changes nothing.
+- The webhook returns 200 only after the events are saved to the inbox. If saving fails it returns 5xx, so Meta retries the delivery.
+- Webhooks can be delivered more than once and in any order. Each event's inbox id comes from Meta's message id (and status), so a repeat is saved once; status updates are stored so that replaying them changes nothing.
+- An item is claimed before each attempt, so two attempts never run it at the same time. A claimed item that isn't finished within 5 minutes (the process died) can be claimed again.
+- One gap, as with any queue: if Meta accepts a send but the answer is lost (a timeout), the retry sends it again.
 - `Idempotency-Key` on `/api/notifications` prevents double sends when callers retry.
 - Phone numbers are masked in logs, and secret headers are redacted.
 - The Graph API version is set by `GRAPH_API_VERSION`. Meta retires versions about 2 years after release.
-- Next steps to consider: replace the API key with Entra ID auth, or put API Management in front. Add a dead-letter replay tool. Alert on `failed` statuses and dead-letter queue depth.
+- Next steps to consider: replace the API key with Entra ID auth, or put API Management in front. Add a way to retry `failed` items. Alert on `failed` statuses and failed work items.
