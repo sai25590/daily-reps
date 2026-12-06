@@ -8,7 +8,7 @@ param environmentName string
 @minLength(1)
 param location string
 
-@description('Object id of the deploying user. Grants local-dev access to Service Bus and Cosmos. Optional.')
+@description('Object id of the deploying user. Grants local-dev access to Cosmos. Optional.')
 param principalId string = ''
 
 param graphApiVersion string = 'v23.0'
@@ -23,9 +23,8 @@ param whatsappVerifyToken string
 @secure()
 param apiKey string
 
-@description('Set by azd after the first deploy so re-provisioning keeps the running image.')
+@description('The running app image (set by the preprovision hook), so re-provisioning keeps it. Empty on a first provision.')
 param apiImageName string = ''
-param workerImageName string = ''
 
 var tags = { 'azd-env-name': environmentName }
 
@@ -50,7 +49,6 @@ module resources 'modules/resources.bicep' = {
     whatsappVerifyToken: whatsappVerifyToken
     apiKey: apiKey
     apiImageName: apiImageName
-    workerImageName: workerImageName
   }
 }
 
@@ -58,6 +56,5 @@ output AZURE_RESOURCE_GROUP string = rg.name
 output AZURE_CONTAINER_REGISTRY_ENDPOINT string = resources.outputs.acrLoginServer
 output API_URL string = resources.outputs.apiUrl
 output WEBHOOK_URL string = '${resources.outputs.apiUrl}/webhooks/whatsapp'
-output SERVICEBUS_NAMESPACE string = resources.outputs.serviceBusFqdn
 output COSMOS_ENDPOINT string = resources.outputs.cosmosEndpoint
 output KEY_VAULT_NAME string = resources.outputs.keyVaultName

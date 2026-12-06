@@ -4,12 +4,13 @@ Workout routines sent over the Meta WhatsApp Cloud API; Node/TypeScript (Fastify
 
 ## Commands
 
-- `npm run dev`: local server on :8080 with in-memory queue/store (`ROLE=all`), loads `.env`
+- `npm run dev`: local server on :8080 with the in-memory store, loads `.env`. Nothing calls `/internal/tick` locally; call it yourself to retry pending work
 - `npm test`, `npm run typecheck`: run both before calling a change done
 
 ## Azure
 
 - azd environment `daily-reps-dev`, region eastus2, resource group `rg-daily-reps-dev`. azd uses the `az login` session (`auth.useAzCliAuth`).
+- One Container App (`ca-api-*`, azd service `api`; keep the name, it's Meta's webhook URL) plus the scheduled job `job-tick-*`. No Service Bus: the Cosmos `inbox`/`outbox` containers hold pending work.
 - `azd deploy` after code changes, `azd provision` after `infra/` changes. `azd env get-values` shows API_URL/WEBHOOK_URL. Don't print the secret values it also contains.
 - Running `azd up`/`provision` creates or changes billed resources: confirm with the owner first.
 - **Every push to `main` deploys to Azure** (GitHub Actions, OIDC via app registration `daily-reps-github`, Contributor on the resource group only). Use a branch + PR for anything not ready to ship. CI never provisions or holds secrets; keep it that way.

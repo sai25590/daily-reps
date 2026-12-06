@@ -33,7 +33,7 @@ button:hover{border-color:var(--ink)}
 button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .figwrap{overflow-x:auto;border-top:3px solid var(--ink);background:var(--panel);margin-top:16px}
-.fig{position:relative;height:480px}
+.fig{position:relative;height:500px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%}
 svg text{font-family:Geist,system-ui,sans-serif;fill:var(--ink)}
 .play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;margin-top:20px}
@@ -78,7 +78,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="top">
 <div>
 <h1>Daily Reps architecture</h1>
-<p class="lede">One Docker image runs as two Azure Container Apps. The api accepts work fast and hands it to a queue; the worker does the slow part, sending to Meta and retrying, and processes what Meta sends back.</p>
+<p class="lede">One Azure Container App does everything. It writes each piece of work to Cosmos DB first (the outbox for what to send, the inbox for what Meta sends), answers straight away, then does the work. A scheduled job wakes it every 15 minutes to retry anything still pending.</p>
 </div>
 </div>
 <div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
@@ -87,7 +87,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <main>
 <section class="band" style="padding-top:0">
 <div class="wrap">
-<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of Daily Reps: caller, api, outbound and inbound queues, worker, Meta Graph API and phone, with Key Vault, dead-letter queue and Cosmos DB below."></svg></div></div>
+<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of Daily Reps: a caller, Key Vault and the scheduled job on the left; the app in the middle, writing to the Cosmos DB outbox, inbox and records; Meta's Graph API and the phone on the right."></svg></div></div>
 <div class="play">
 <div class="now" aria-live="polite">
 <div class="count" id="count">1 <small>of 6</small></div>
@@ -99,7 +99,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <button id="next" aria-label="Next step">Next</button>
 </div>
 </div>
-<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message. Black lines: outbound (you → phone). Blue lines: inbound (phone → you). Click a step to jump to it.</p></div>
+<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message. Black lines: outbound (you → phone). Blue lines: inbound (phone → you). The outbox, inbox and records are containers in one Cosmos DB account. Click a step to jump to it.</p></div>
 </div>
 </div>
 </section>
@@ -111,14 +111,13 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <table class="stack">
 <thead><tr><th>Piece</th><th>Azure resource</th><th>Job</th><th>Code</th></tr></thead>
 <tbody>
-<tr><td>api</td><td>Container App <code>ca-api-*</code>, public HTTPS, 1–5 replicas (scales at 50 concurrent requests)</td><td>Checks <code>x-api-key</code>, validates the phone number and template, queues the request and answers <code>202</code>. Answers Meta's verify handshake and checks the signature on every webhook.</td><td><code>src/api/</code></td></tr>
-<tr><td>worker</td><td>Container App <code>ca-worker-*</code>, no public address, 1–5 replicas (scales at 20 waiting messages)</td><td>Skips opted-out numbers, sends the template to Meta with retries, records the message. Saves delivery statuses and handles STOP / START.</td><td><code>src/worker/</code>, <code>src/whatsapp/</code></td></tr>
-<tr><td>Queues</td><td>Service Bus Standard: <code>outbound</code>, <code>inbound</code></td><td>Decouple the api from the worker, so a slow or failing Meta never slows your callers. Drop duplicates, redeliver on failure, set aside what can't succeed.</td><td><code>src/queue/</code></td></tr>
-<tr><td>Database</td><td>Cosmos DB, serverless: <code>messages</code>, <code>contacts</code></td><td><code>messages</code>: one record per sent message (wamid), with its latest status. <code>contacts</code>: opt-out flag and time of the last message from each number.</td><td><code>src/store/</code></td></tr>
-<tr><td>Secrets</td><td>Key Vault</td><td>Holds the access token, app secret, verify token and API key. The apps read them by reference and cache them for up to about 30 minutes.</td><td><code>infra/</code></td></tr>
-<tr><td>Identity</td><td>One user-assigned managed identity</td><td>Both apps use it to pull the image and to reach Key Vault, Service Bus and Cosmos. No connection strings or keys anywhere.</td><td><code>infra/</code></td></tr>
-<tr><td>Image</td><td>Container Registry (Basic)</td><td><code>azd</code> builds the image in Azure from the Dockerfile; <code>ROLE=api</code> or <code>ROLE=worker</code> picks what it runs.</td><td><code>Dockerfile</code></td></tr>
-<tr><td>Monitoring</td><td>Log Analytics (30 days) + Application Insights</td><td>Console logs from both apps, request traces and failures. Phone numbers are masked; secrets are redacted.</td><td><code>src/telemetry.ts</code></td></tr>
+<tr><td>app</td><td>Container App <code>ca-api-*</code> (the name is from when it was only the api), public HTTPS, 1–5 replicas (scales at 50 concurrent requests)</td><td>Checks <code>x-api-key</code> and Meta's signatures, validates requests, saves each piece of work to the outbox or inbox and answers. Then sends to Meta with retries, records statuses and handles STOP / START. Answers Meta's verify handshake.</td><td><code>src/api/</code>, <code>src/work/</code>, <code>src/whatsapp/</code></td></tr>
+<tr><td>Scheduled job</td><td>Container Apps Job <code>job-tick-*</code>, every 15 minutes (UTC)</td><td>Starts a container from the app's image that calls <code>POST /internal/tick</code> with the API key and exits. The app then retries pending work. Billed only for the seconds it runs.</td><td><code>src/tick.ts</code></td></tr>
+<tr><td>Database</td><td>Cosmos DB, serverless: <code>outbox</code>, <code>inbox</code>, <code>messages</code>, <code>contacts</code></td><td><code>outbox</code> / <code>inbox</code>: one item per send or webhook event, pending until done, kept 30 days. <code>messages</code>: one record per sent message (wamid), with its latest status. <code>contacts</code>: opt-out flag and time of the last message from each number.</td><td><code>src/store/</code></td></tr>
+<tr><td>Secrets</td><td>Key Vault</td><td>Holds the access token, app secret, verify token and API key. The app and job read them by reference and cache them for up to about 30 minutes.</td><td><code>infra/</code></td></tr>
+<tr><td>Identity</td><td>One user-assigned managed identity</td><td>The app and job use it to pull the image and to reach Key Vault and Cosmos. No connection strings or keys anywhere.</td><td><code>infra/</code></td></tr>
+<tr><td>Image</td><td>Container Registry (Basic)</td><td><code>azd</code> builds the image in Azure from the Dockerfile. The app runs <code>dist/main.js</code>; the job runs <code>dist/tick.js</code> from the same image.</td><td><code>Dockerfile</code></td></tr>
+<tr><td>Monitoring</td><td>Log Analytics (30 days) + Application Insights</td><td>Console logs from the app and job, request traces and failures. Phone numbers are masked; secrets are redacted.</td><td><code>src/telemetry.ts</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -129,13 +128,13 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="wrap cols">
 <div>
 <h2>When things go wrong</h2>
-<p>Each layer catches a different kind of failure, so a message is either sent once or set aside where you can see it, never lost silently or sent twice.</p>
+<p>Each layer catches a different kind of failure, so a message is either sent once or marked failed where you can see it, never lost silently or sent twice.</p>
 <div class="ladder">
-<div class="rung"><h3>Quick retries in the worker</h3><span class="lim">4 tries</span><p>Meta throttling (429), Meta errors (5xx), timeouts and known temporary error codes. Waits as long as Meta's <code>Retry-After</code> asks, otherwise about 0.5 s, 1 s, 2 s. Each call times out after 15 s.</p></div>
-<div class="rung"><h3>Redelivery by the queue</h3><span class="lim">10 deliveries</span><p>If the worker still fails or crashes, Service Bus hands the message out again after its 1-minute lock expires.</p></div>
-<div class="rung"><h3>Dead-letter queue</h3><span class="lim">no retry</span><p>Permanent errors go straight here, for example #131030 (number not allowed) or an unknown template, as does anything that used up its 10 deliveries.</p></div>
-<div class="rung"><h3>Duplicate detection</h3><span class="lim">1 hour</span><p>Your <code>Idempotency-Key</code> becomes the queue message id; Service Bus drops a repeat within an hour. Webhook events are deduplicated by message id and status.</p></div>
-<div class="rung"><h3>Webhook safety</h3><span class="lim">Meta retries</span><p>The api answers Meta <code>200</code> only after the event is safely queued. If queueing fails it answers 5xx, and Meta sends the webhook again.</p></div>
+<div class="rung"><h3>Quick retries in the app</h3><span class="lim">4 tries</span><p>Meta throttling (429), Meta errors (5xx), timeouts and known temporary error codes. Waits as long as Meta's <code>Retry-After</code> asks, otherwise about 0.5 s, 1 s, 2 s. Each call times out after 15 s.</p></div>
+<div class="rung"><h3>Retry by the scheduled job</h3><span class="lim">5 attempts</span><p>If all quick retries fail, or the app restarts mid-send, the item stays pending. Every 15 minutes the job wakes the app, which tries pending items again once they've been idle 5 minutes.</p></div>
+<div class="rung"><h3>Marked failed</h3><span class="lim">no retry</span><p>Permanent errors stop straight away, for example #131030 (number not allowed) or an unknown template, as does anything that used up its 5 attempts. The item keeps the reason in <code>lastError</code>.</p></div>
+<div class="rung"><h3>Duplicate protection</h3><span class="lim">30 days</span><p>Your <code>Idempotency-Key</code> becomes the outbox item's id, and Cosmos refuses a second item with the same id. Webhook events get ids from Meta's message id and status.</p></div>
+<div class="rung"><h3>Webhook safety</h3><span class="lim">Meta retries</span><p>The app answers Meta <code>200</code> only after the event is saved in the inbox. If saving fails it answers 5xx, and Meta sends the webhook again.</p></div>
 </div>
 </div>
 <div>
@@ -150,7 +149,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <path d="M75 78V140H213" marker-end="url(#la)"/><path d="M280 78V116" marker-end="url(#la)"/>
 </g>
 <g font-size="16" text-anchor="middle" fill="currentColor"><text x="75" y="59">sent</text><text x="280" y="59">delivered</text><text x="485" y="59">read</text><text x="280" y="145">failed</text></g>
-<g font-size="13" fill="currentColor" opacity=".75"><text x="10" y="18">worker records it</text><text x="215" y="18">Meta webhook</text><text x="420" y="18">Meta webhook</text></g>
+<g font-size="13" fill="currentColor" opacity=".75"><text x="10" y="18">app records it</text><text x="215" y="18">Meta webhook</text><text x="420" y="18">Meta webhook</text></g>
 </svg>
 <p class="note">Statuses only arrive once the Meta app is published; until then only the dashboard's Test events come through.</p>
 </div>
@@ -164,10 +163,10 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <table class="stack">
 <thead><tr><th>Check</th><th>Between</th><th>How</th><th>Setting</th></tr></thead>
 <tbody>
-<tr><td>API key</td><td>Your caller → api</td><td>Header <code>x-api-key</code> must match. Anyone without it gets <code>401</code>.</td><td><code>API_KEY</code></td></tr>
-<tr><td>Access token</td><td>worker → Meta</td><td>Sent as a bearer token on every Graph API call. Use a system-user token that doesn't expire.</td><td><code>WHATSAPP_ACCESS_TOKEN</code></td></tr>
-<tr><td>Signature</td><td>Meta → api</td><td>HMAC-SHA256 of the raw body with the app secret, compared in constant time. Forged webhooks get <code>401</code>.</td><td><code>WHATSAPP_APP_SECRET</code></td></tr>
-<tr><td>Verify token</td><td>Meta → api, once</td><td>Proves you own the callback URL when you click Verify and save. Redacted in logs.</td><td><code>WHATSAPP_VERIFY_TOKEN</code></td></tr>
+<tr><td>API key</td><td>Your caller and the scheduled job → app</td><td>Header <code>x-api-key</code> must match. Anyone without it gets <code>401</code>.</td><td><code>API_KEY</code></td></tr>
+<tr><td>Access token</td><td>app → Meta</td><td>Sent as a bearer token on every Graph API call. Use a system-user token that doesn't expire.</td><td><code>WHATSAPP_ACCESS_TOKEN</code></td></tr>
+<tr><td>Signature</td><td>Meta → app</td><td>HMAC-SHA256 of the raw body with the app secret, compared in constant time. Forged webhooks get <code>401</code>.</td><td><code>WHATSAPP_APP_SECRET</code></td></tr>
+<tr><td>Verify token</td><td>Meta → app, once</td><td>Proves you own the callback URL when you click Verify and save. Redacted in logs.</td><td><code>WHATSAPP_VERIFY_TOKEN</code></td></tr>
 </tbody>
 </table>
 </div>
@@ -179,8 +178,8 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="card">
 <h3>On your PC: <code>npm run dev</code></h3>
 <ul>
-<li><code>ROLE=all</code>: api and worker in one process.</li>
-<li>Queue and store in memory (<code>QUEUE_DRIVER=memory</code>, <code>STORE_DRIVER=memory</code>). Nothing survives a restart; 3 delivery attempts.</li>
+<li>The same app, with the store in memory (<code>STORE_DRIVER=memory</code>). Nothing survives a restart.</li>
+<li>No scheduled job: call <code>POST /internal/tick</code> yourself to retry pending work.</li>
 <li>Secrets from <code>.env</code>.</li>
 <li>Webhooks reach you through <code>devtunnel</code>.</li>
 </ul>
@@ -188,11 +187,11 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="card">
 <h3>On Azure: <code>azd up</code></h3>
 <ul>
-<li>Same image, two apps: <code>ROLE=api</code> and <code>ROLE=worker</code>.</li>
-<li>Service Bus and Cosmos DB (<code>servicebus</code>, <code>cosmos</code> drivers), reached with the managed identity.</li>
+<li>One app, plus the scheduled job running the same image every 15 minutes.</li>
+<li>Cosmos DB (<code>cosmos</code> driver), reached with the managed identity.</li>
 <li>Secrets from Key Vault.</li>
-<li>Webhooks go to the api's public URL. Meta has one callback URL, so it points at either Azure or your tunnel.</li>
-<li>About $20–40 a month, mostly Service Bus Standard and the always-on replicas.</li>
+<li>Webhooks go to the app's public URL. Meta has one callback URL, so it points at either Azure or your tunnel.</li>
+<li>About $10–20 a month (estimate), mostly the always-on replica and the registry.</li>
 </ul>
 </div>
 </div>
@@ -203,91 +202,90 @@ code{font-size:.9em;overflow-wrap:anywhere}
 {
 const S=[
 {n:'Send a workout',steps:[
-['caller>api','You call the api','POST /api/notifications with your x-api-key, the phone number and the template. The api checks the key and validates the body.'],
-['api>sbo','Queued, answered 202','The api puts the request on the outbound queue, with your Idempotency-Key as its id, and answers 202 straight away. It never calls Meta itself.'],
-['sbo>worker','Worker picks it up','The worker takes the message from the queue and checks the contacts container: an opted-out number is skipped.'],
-['worker>meta','Sent to Meta','The worker calls Graph API POST /{phone-number-id}/messages with the access token.'],
+['caller>app','You call the app','POST /api/notifications with your x-api-key, the phone number and the template. The app checks the key and validates the body.'],
+['app>outbox','Saved, answered 202','The request goes into the outbox, with your Idempotency-Key as its id, and the app answers 202 straight away. The send happens after the answer.'],
+['app>meta','Sent to Meta','The app checks the contacts container (an opted-out number is skipped), then calls Graph API POST /{phone-number-id}/messages with the access token.'],
 ['meta>phone','Delivered to WhatsApp','Meta delivers the template message to the phone.'],
-['worker>cosmos','Recorded','The worker saves the message id (wamid) as sent in the messages container.']]},
+['app>cosmos','Recorded','The app saves the message id (wamid) as sent in the messages container, and marks the outbox item done.']]},
 {n:'Delivery status',steps:[
 ['phone>meta','The phone receives it','WhatsApp on the phone confirms delivery, and later that it was read.'],
-['meta>api','Meta calls your webhook','Meta POSTs to /webhooks/whatsapp. The api checks the X-Hub-Signature-256 signature with your app secret.'],
-['api>sbi','Queued, answered 200','The status event goes on the inbound queue, deduplicated by message id and status, then the api tells Meta 200.'],
-['sbi>worker','Worker processes it','The worker reads the status: sent, delivered, read or failed.'],
-['worker>cosmos','Status saved','The messages record moves forward only: sent, delivered, read. A late or repeated webhook changes nothing.']]},
+['meta>app','Meta calls your webhook','Meta POSTs to /webhooks/whatsapp. The app checks the X-Hub-Signature-256 signature with your app secret.'],
+['app>inbox','Saved, answered 200','The status event goes into the inbox, with an id from the message id and status, then the app tells Meta 200. A repeat webhook has the same id and is saved once.'],
+['app>cosmos','Status saved','The messages record moves forward only: sent, delivered, read. A late or repeated webhook changes nothing. The inbox item is marked done.']]},
 {n:'User replies STOP',steps:[
 ['phone>meta','User texts STOP','The person replies STOP (or unsubscribe, cancel, opt out).'],
-['meta>api','Signed webhook','Meta sends the message to your webhook; the api checks the signature.'],
-['api>sbi','Queued','The inbound message goes on the inbound queue.'],
-['sbi>worker','Worker reads the text','The worker matches STOP. START (or subscribe, opt in) works the other way.'],
-['worker>cosmos','Opted out','The contacts record is marked opted out. From now on the worker skips every send to this number.']]},
+['meta>app','Signed webhook','Meta sends the message to your webhook; the app checks the signature.'],
+['app>inbox','Saved, answered 200','The message goes into the inbox.'],
+['app>cosmos','Opted out','The app matches STOP and marks the contact opted out. From now on every send to this number is skipped. START (or subscribe, opt in) works the other way.']]},
 {n:'Meta throttles',steps:[
-['api>sbo','A send is queued','A normal request reaches the outbound queue.'],
-['sbo>worker','Worker picks it up','The worker starts the send.'],
-['worker>meta','First try','The worker calls the Graph API.'],
-['meta>worker','429: too many requests','Meta asks the worker to slow down. The worker waits as long as Retry-After says, or about 0.5 s, then 1 s, then 2 s.'],
-['worker>meta','Retry','The next attempt goes through. If all 4 attempts fail, the message goes back to the queue and is tried again later, up to 10 times.'],
-['meta>phone','Delivered','The phone gets the message once, even though the worker tried more than once.']]},
+['app>outbox','A send is saved','A normal request reaches the outbox.'],
+['app>meta','First try: 429','Meta answers 429, too many requests. The app waits as long as Retry-After says, or about 0.5 s, then 1 s, then 2 s.'],
+['app>meta','Retry','The next attempt goes through.'],
+['meta>phone','Delivered','The phone gets the message once, even though the app tried more than once.']]},
+{n:'Meta is down',steps:[
+['app>meta','All 4 tries fail','Meta keeps answering 5xx or times out.'],
+['app>outbox','Left pending','The outbox item stays pending, with the error in lastError. Nothing is lost.'],
+['job>app','Next tick, within 15 minutes','The scheduled job starts, calls POST /internal/tick with the API key, and exits.'],
+['app>outbox','Finds the pending item','The app looks for items idle for 5 minutes or more, in the inbox and the outbox, and claims each one before trying it.'],
+['app>meta','Sent','Meta is back and accepts it. After 5 failed attempts the item would be marked failed instead.'],
+['meta>phone','Delivered','A few minutes late, but once.']]},
 {n:'Permanent failure',steps:[
-['sbo>worker','Worker picks it up','A request for a number that is not on the test number\'s allowed list.'],
-['worker>meta','Sent to Meta','The worker calls the Graph API.'],
-['meta>worker','400: #131030','Meta refuses: recipient not in allowed list. Retrying can\'t fix this.'],
-['worker>dlq','Dead-lettered','The message goes straight to the dead-letter queue, with no retries, and the worker logs "message dead-lettered" with the reason.']]},
+['app>outbox','A send is saved','A request for a number that is not on the test number\'s allowed list.'],
+['app>meta','Sent to Meta','The app calls the Graph API.'],
+['app>meta','400: #131030','Meta refuses: recipient not in allowed list. Retrying can\'t fix this.'],
+['app>outbox','Marked failed','No more attempts. The item keeps the reason, and the app logs "work item failed".']]},
 {n:'Duplicate request',steps:[
-['caller>api','The same request again','Your caller retries with the same Idempotency-Key, for example after a timeout.'],
-['api>sbo','Dropped by the queue','Service Bus has seen that id within the last hour and discards it. The api still answers 202, and nothing is sent twice.']]}];
+['caller>app','The same request again','Your caller retries with the same Idempotency-Key, for example after a timeout.'],
+['app>outbox','Already there','The outbox already has an item with that id, so nothing new is saved. The app still answers 202, and nothing is sent twice.']]}];
 
 const N={
-caller:{c:0,r:0,t:'Caller',s:'curl · scheduler'},
-api:{c:1,tall:1,t:'api',s:'Container App'},
-sbo:{c:2,r:0,t:'outbound',s:'queue'},
-sbi:{c:2,r:1,t:'inbound',s:'queue'},
-worker:{c:3,tall:1,t:'worker',s:'Container App'},
-meta:{c:4,tall:1,t:'Meta',s:'Graph API'},
-phone:{c:5,tall:1,t:'Phone',s:'WhatsApp',ph:1},
-kv:{c:1,r:2,t:'Key Vault',s:'secrets'},
-dlq:{c:2,r:2,t:'dead-letter',s:'queue'},
-cosmos:{c:3,r:2,t:'Cosmos DB',s:'2 containers'}};
-const IN=new Set(['phone>meta','meta>api','api>sbi','sbi>worker']);
+caller:{c:0,r:0,t:'Caller',s:'curl · your scripts'},
+kv:{c:0,r:1,t:'Key Vault',s:'secrets'},
+job:{c:0,r:2,t:'scheduled job',s:'every 15 min'},
+app:{c:1,tall:2,t:'app',s:'Container App'},
+outbox:{c:2,r:0,t:'outbox',s:'Cosmos DB'},
+inbox:{c:2,r:1,t:'inbox',s:'Cosmos DB'},
+cosmos:{c:2,r:2,t:'records',s:'messages, contacts'},
+meta:{c:3,tall:1,t:'Meta',s:'Graph API'},
+phone:{c:4,tall:1,t:'Phone',s:'WhatsApp',ph:1}};
+const IN=new Set(['phone>meta','meta>app','app>inbox']);
 const svg=document.getElementById('map'),wrap=document.getElementById('figwrap'),fig=document.getElementById('fig');
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let G=null,sc=0,st=0,playing=!reduce,anim=0,timer=0,tok=null;
 
 const geo=W=>{
-const H=480,px=14,cw=(W-px*2)/6,cx=c=>px+cw*(c+.5);
-const y=[150,278,394],ya=58,tw=Math.min(120,cw-34),sw=Math.min(128,cw-22);
+const H=500,px=14,cw=(W-px*2)/5,cx=c=>px+cw*(c+.5);
+const y=[150,268,376],ya=58,yb=460,tw=Math.min(130,cw-34),sw=Math.min(140,cw-22);
 const b={};
 for(const k in N){const n=N[k];const x=cx(n.c);
-b[k]=n.tall?{x,w:tw,t:y[0]-46,b:y[1]+46}:{x,w:sw,t:y[n.r]-26,b:y[n.r]+26};
+b[k]=n.tall?{x,w:tw,t:y[0]-46,b:y[n.tall]+(n.tall==2?30:46)}:{x,w:sw,t:y[n.r]-26,b:y[n.r]+26};
 b[k].l=x-b[k].w/2;b[k].r=x+b[k].w/2;b[k].cy=(b[k].t+b[k].b)/2}
 const E={
-'caller>api':[[b.caller.r,y[0]],[b.api.l,y[0]]],
-'api>sbo':[[b.api.r,y[0]],[b.sbo.l,y[0]]],
-'sbo>worker':[[b.sbo.r,y[0]],[b.worker.l,y[0]]],
-'worker>meta':[[b.worker.r,y[0]],[b.meta.l,y[0]]],
+'caller>app':[[b.caller.r,y[0]],[b.app.l,y[0]]],
+'job>app':[[b.job.r,y[2]],[b.app.l,y[2]]],
+'app>outbox':[[b.app.r,y[0]],[b.outbox.l,y[0]]],
+'app>inbox':[[b.app.r,y[1]],[b.inbox.l,y[1]]],
+'app>cosmos':[[b.app.r,y[2]],[b.cosmos.l,y[2]]],
+'app>meta':[[b.app.x,b.app.t],[b.app.x,ya],[b.meta.x,ya],[b.meta.x,b.meta.t]],
+'meta>app':[[b.meta.x,b.meta.b],[b.meta.x,yb],[b.app.x,yb],[b.app.x,b.app.b]],
 'meta>phone':[[b.meta.r,y[0]],[b.phone.l,y[0]]],
-'phone>meta':[[b.phone.l,y[1]],[b.meta.r,y[1]]],
-'meta>api':[[b.meta.x,b.meta.t],[b.meta.x,ya],[b.api.x,ya],[b.api.x,b.api.t]],
-'api>sbi':[[b.api.r,y[1]],[b.sbi.l,y[1]]],
-'sbi>worker':[[b.sbi.r,y[1]],[b.worker.l,y[1]]],
-'worker>cosmos':[[b.worker.x,b.worker.b],[b.worker.x,b.cosmos.t]],
-'worker>dlq':[[b.worker.l+12,b.worker.b],[b.dlq.r-16,b.dlq.t]]};
-return {W,H,cw,cx,px,y,ya,b,E}};
+'phone>meta':[[b.phone.l,y[1]],[b.meta.r,y[1]]]};
+return {W,H,cw,cx,px,y,ya,yb,b,E}};
 
 const pts=k=>{if(G.E[k])return G.E[k];const [a,z]=k.split('>');return G.E[z+'>'+a].slice().reverse()};
 const pl=p=>p.map(q=>q.join(',')).join(' ');
 
 const draw=()=>{
 const W=Math.max(fig.parentElement.clientWidth,880);fig.style.width=W+'px';G=geo(W);
-const {H,cw,cx,px,y,ya,b,E}=G;
+const {H,cw,cx,px,y,ya,yb,b,E}=G;
 const zone=(c0,c1,fill,label)=>`<rect x="${px+cw*c0}" y="0" width="${cw*(c1-c0)}" height="${H}" style="fill:var(${fill})"/><text x="${px+cw*c0+12}" y="${H-14}" font-size="13" style="fill:var(--mute)">${label}</text>`;
 let h=`<defs>${['ink','in','hot'].map(m=>`<marker id="m-${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:var(--${m=='ink'?'ink':m})"/></marker>`).join('')}</defs>`;
-h+=zone(0,1,'--z1','Your side')+zone(1,4,'--z2','Azure · rg-daily-reps-dev')+zone(4,5,'--z3','Meta')+zone(5,6,'--z1','Your phone');
-h+=`<text x="${cx(0)}" y="${y[1]-6}" font-size="13" text-anchor="middle" style="fill:var(--in)">inbound lane</text><text x="${cx(0)}" y="${y[1]+12}" font-size="13" text-anchor="middle" style="fill:var(--mute)">replies, statuses</text>`;
-h+=`<text x="${(b.api.x+b.meta.x)/2}" y="${ya-12}" font-size="13" text-anchor="middle" style="fill:var(--in)">signed webhook · POST /webhooks/whatsapp</text>`;
-h+=`<line x1="${b.api.x}" y1="${b.kv.t}" x2="${b.api.x}" y2="${b.api.b}" stroke-dasharray="4 4" stroke-width="1.5" style="stroke:var(--mute)" marker-end="url(#m-ink)"/><text x="${b.api.x+8}" y="${(b.kv.t+b.api.b)/2+4}" font-size="12" style="fill:var(--mute)">secrets</text>`;
-h+=`<text x="${b.worker.x+8}" y="${(b.worker.b+b.cosmos.t)/2+4}" font-size="12" style="fill:var(--mute)">records</text>`;
-for(const k in E){const c=IN.has(k)?'in':'ink';h+=`<polyline id="e-${k}" points="${pl(E[k])}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--${c})" marker-end="url(#m-${c})"${k=='worker>dlq'?' stroke-dasharray="5 4"':''}/>`}
+h+=zone(0,1,'--z1','Your side')+zone(1,3,'--z2','Azure · rg-daily-reps-dev')+zone(3,4,'--z3','Meta')+zone(4,5,'--z1','Your phone');
+h+=`<text x="${(b.app.x+b.meta.x)/2}" y="${ya-12}" font-size="13" text-anchor="middle" style="fill:var(--mute)">send · Graph API</text>`;
+h+=`<text x="${(b.app.x+b.meta.x)/2}" y="${yb-8}" font-size="13" text-anchor="middle" style="fill:var(--in)">signed webhook · POST /webhooks/whatsapp</text>`;
+h+=`<line x1="${b.kv.r}" y1="${y[1]}" x2="${b.app.l}" y2="${y[1]}" stroke-dasharray="4 4" stroke-width="1.5" style="stroke:var(--mute)" marker-end="url(#m-ink)"/><text x="${(b.kv.r+b.app.l)/2}" y="${y[1]-8}" font-size="12" text-anchor="middle" style="fill:var(--mute)">secrets</text>`;
+h+=`<text x="${(b.job.r+b.app.l)/2}" y="${y[2]-8}" font-size="12" text-anchor="middle" style="fill:var(--mute)">tick</text>`;
+for(const k in E){const c=IN.has(k)?'in':'ink';h+=`<polyline id="e-${k}" points="${pl(E[k])}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--${c})" marker-end="url(#m-${c})"/>`}
 for(const k in N){const n=N[k],q=b[k],rx=n.ph?16:8;
 h+=`<g id="n-${k}"><rect x="${q.l}" y="${q.t}" width="${q.w}" height="${q.b-q.t}" rx="${rx}" stroke-width="2" style="fill:var(--panel);stroke:var(--ink)"/>`;
 if(n.ph)h+=`<rect x="${q.x-14}" y="${q.t+8}" width="28" height="5" rx="2.5" style="fill:var(--ink)"/>`;

@@ -1,20 +1,88 @@
 import { CosmosClient, type Container } from '@azure/cosmos';
 import type { TokenCredential } from '@azure/identity';
-import type { ContactRecord, MessageRecord, Store } from './types';
-import { applyStatus } from './types';
+import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import { applyStatus, claimable } from './types';
 
 /**
- * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages` and `contacts`, both partitioned on /id.
- * Writes use read-modify-write with ETag checks so concurrent webhook deliveries don't clobber each other.
+ * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox` and `outbox`,
+ * all partitioned on /id. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
   private readonly messages: Container;
   private readonly contacts: Container;
+  private readonly work: Record<Box, Container>;
 
   constructor(endpoint: string, database: string, credential: TokenCredential) {
     const db = new CosmosClient({ endpoint, aadCredentials: credential }).database(database);
     this.messages = db.container('messages');
     this.contacts = db.container('contacts');
+    this.work = { inbox: db.container('inbox'), outbox: db.container('outbox') };
+  }
+
+  async addWork<T>(box: Box, id: string, payload: T): Promise<boolean> {
+    const at = new Date().toISOString();
+    const item: WorkItem<T> = { id, payload, state: 'pending', attempts: 0, createdAt: at, updatedAt: at };
+    try {
+      await this.work[box].items.create(item);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === 409) return false; // already exists
+      throw err;
+    }
+  }
+
+  async claimWork<T>(box: Box, id: string, staleBefore: string): Promise<WorkItem<T> | undefined> {
+    const ref = this.work[box].item(id, id);
+    const { resource, etag } = await ref.read<WorkItem<T>>();
+    if (!resource || !claimable(resource, staleBefore)) return undefined;
+    const claimed: WorkItem<T> = { ...resource, attempts: resource.attempts + 1, updatedAt: new Date().toISOString() };
+    try {
+      await ref.replace(claimed, { accessCondition: { type: 'IfMatch', condition: etag! } });
+      return claimed;
+    } catch (err) {
+      if ((err as { code?: number }).code === 412) return undefined; // someone else claimed it first
+      throw err;
+    }
+  }
+
+  async finishWork(box: Box, id: string, result: WorkResult): Promise<void> {
+    const ref = this.work[box].item(id, id);
+    for (let i = 0; i < 5; i++) {
+      const { resource, etag } = await ref.read<WorkItem>();
+      if (!resource) return;
+      const { lastError: _drop, ...rest } = resource;
+      const next: WorkItem = {
+        ...rest,
+        state: result.state,
+        updatedAt: new Date().toISOString(),
+        ...(result.state === 'done' ? {} : { lastError: result.error.slice(0, 1000) }),
+      };
+      try {
+        await ref.replace(next, { accessCondition: { type: 'IfMatch', condition: etag! } });
+        return;
+      } catch (err) {
+        if ((err as { code?: number }).code !== 412) throw err;
+      }
+    }
+    throw new Error(`Cosmos write contention on ${box}/${id}`);
+  }
+
+  async listStaleWork(box: Box, before: string, limit: number): Promise<string[]> {
+    const { resources } = await this.work[box].items
+      .query<string>({
+        query: 'SELECT TOP @limit VALUE c.id FROM c WHERE c["state"] = "pending" AND c.updatedAt < @before ORDER BY c.updatedAt',
+        parameters: [
+          { name: '@limit', value: limit },
+          { name: '@before', value: before },
+        ],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async getWork(box: Box, id: string): Promise<WorkItem | undefined> {
+    const { resource } = await this.work[box].item(id, id).read<WorkItem>();
+    return resource;
   }
 
   recordSent(r: Parameters<Store['recordSent']>[0]): Promise<void> {

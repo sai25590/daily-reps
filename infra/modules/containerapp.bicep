@@ -7,7 +7,7 @@ param registryServer string
 param image string
 param secrets array
 param env array
-@description('true = public HTTPS ingress on port 8080; false = no ingress (background worker).')
+@description('true = public HTTPS ingress on port 8080; false = no ingress.')
 param ingressExternal bool
 param minReplicas int
 param maxReplicas int

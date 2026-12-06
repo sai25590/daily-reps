@@ -1,6 +1,5 @@
 import type { Logger } from '../logger';
 import { maskPhone } from '../logger';
-import type { Queue } from '../queue/types';
 import type { Store } from '../store/types';
 import type { WhatsAppClient } from '../whatsapp/client';
 import type { InboundEvent, OutboundNotification } from '../whatsapp/types';
@@ -8,21 +7,26 @@ import type { InboundEvent, OutboundNotification } from '../whatsapp/types';
 const OPT_OUT = /^\s*(stop|unsubscribe|cancel|opt[\s-]?out)\s*$/i;
 const OPT_IN = /^\s*(start|subscribe|opt[\s-]?in)\s*$/i;
 
-export interface WorkerDeps {
-  queue: Queue;
+export interface HandlerDeps {
   store: Store;
   whatsapp: Pick<WhatsAppClient, 'sendTemplate'>;
   logger: Logger;
 }
 
-export function createHandlers({ store, whatsapp, logger }: Omit<WorkerDeps, 'queue'>) {
+/** What to do with one item from each box. Throw RetryableError (or any error) to retry later, PermanentError to give up. */
+export interface Handlers {
+  outbox(n: OutboundNotification): Promise<void>;
+  inbox(e: InboundEvent): Promise<void>;
+}
+
+export function createHandlers({ store, whatsapp, logger }: HandlerDeps): Handlers {
   async function handleOutbound(n: OutboundNotification) {
     const log = logger.child({ requestId: n.requestId, to: maskPhone(n.to), template: n.template.name });
     if (await store.isOptedOut(n.to)) {
       log.info('recipient opted out; skipping');
       return;
     }
-    // Throws RetryableError (redeliver) or PermanentError (dead-letter).
+    // Throws RetryableError (try again at the next sweep) or PermanentError (give up).
     const wamid = await whatsapp.sendTemplate(n.to, n.template);
     await store.recordSent({ wamid, to: n.to, requestId: n.requestId, template: n.template.name, reference: n.reference });
     log.info({ wamid }, 'notification sent');
@@ -50,12 +54,5 @@ export function createHandlers({ store, whatsapp, logger }: Omit<WorkerDeps, 'qu
     }
   }
 
-  return { handleOutbound, handleInbound };
-}
-
-export function startWorker(deps: WorkerDeps) {
-  const { handleOutbound, handleInbound } = createHandlers(deps);
-  deps.queue.subscribe<OutboundNotification>('outbound', handleOutbound);
-  deps.queue.subscribe<InboundEvent>('inbound', handleInbound);
-  deps.logger.info('worker subscribed to outbound and inbound queues');
+  return { outbox: handleOutbound, inbox: handleInbound };
 }
