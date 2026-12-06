@@ -29,10 +29,11 @@
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .spread { justify-content: space-between; }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px; }
-  input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; }
-  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  input, select, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; }
+  textarea { resize: vertical; min-height: 60px; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .field { margin-bottom: 10px; min-width: 0; }
-  .field.bad input, .field.bad select { border-color: var(--bad); }
+  .field.bad input, .field.bad select, .field.bad textarea { border-color: var(--bad); }
   .err { color: var(--bad); font-size: 13px; margin-top: 3px; }
   button { font: inherit; border-radius: 6px; padding: 7px 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
@@ -44,7 +45,14 @@
   .pacts { list-style: none; margin: 0; padding: 0; }
   .pacts li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
   .pacts li:first-child { border-top: none; }
-  .week { display: grid; grid-template-columns: 56px 150px 1fr; gap: 6px 10px; align-items: center; }
+  .week { display: grid; grid-template-columns: 56px 170px; gap: 6px 10px; align-items: center; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; background: var(--note-bg); color: var(--accent); margin-left: 6px; vertical-align: 1px; }
+  .badge.optional { color: var(--muted); background: var(--bg); }
+  .day-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  .ex { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(140px, 2fr) auto; gap: 6px; align-items: start; margin-bottom: 6px; }
+  .ex .field { margin: 0; }
   .week .day { font-weight: 600; }
   .hidden { display: none !important; }
 </style>
@@ -53,6 +61,7 @@
 <main>
   <h1>Pact setup</h1>
   <p class="muted">Create and edit workout pacts for Daily Reps.</p>
+  <div id="flash" class="banner ok hidden"></div>
 
   <!-- Step 1: the API key. It stays in this tab only (sessionStorage) and is sent as x-api-key. -->
   <section id="gate" class="card hidden">
@@ -75,6 +84,31 @@
     </div>
     <ul id="pacts" class="pacts" style="margin-top:10px"></ul>
     <p id="empty" class="muted hidden" style="margin-top:10px">No pacts yet.</p>
+  </section>
+
+  <section id="workouts" class="hidden">
+    <div class="card">
+      <div class="row spread">
+        <h2 id="w-title" style="margin:0">Workouts</h2>
+        <button id="w-back" class="link" type="button">Back to the list</button>
+      </div>
+      <p class="muted" style="margin-top:6px">Claude writes a new plan for every week, about 2 days before it starts, from the pact's training brief and the last few weeks. Change anything you like, then save. Nobody is messaged yet.</p>
+      <div id="w-tabs" class="tabs"></div>
+      <p id="w-status" style="margin:12px 0 0"></p>
+      <p id="w-setup" class="note hidden" style="margin-top:10px">Claude isn't set up yet, so plans can't be generated. Write the week by hand for now; README section 3.6 shows how to connect Claude on Microsoft Foundry.</p>
+      <div class="row" style="margin-top:12px">
+        <button id="w-generate" class="primary" type="button">Generate with Claude</button>
+        <button id="w-manual" type="button">Write it by hand</button>
+      </div>
+    </div>
+    <form id="w-form" novalidate>
+      <div id="w-days" style="margin-top:16px"></div>
+      <div id="w-actions" class="card row spread hidden">
+        <span class="muted" id="w-dirty"></span>
+        <button id="w-save" class="primary" type="submit">Save this week</button>
+      </div>
+    </form>
+    <div id="w-error" class="banner hidden"></div>
   </section>
 
   <form id="editor" class="hidden" novalidate>
@@ -102,9 +136,22 @@
 
     <div class="card">
       <h2>The week</h2>
-      <p class="muted">Workout, light and challenge days are required: missing one costs the stake. Optional days never do.</p>
+      <p class="muted">Which days are required. Workout, light and challenge days are: missing one costs the stake. Optional days never do. What to do on each day is written fresh every week by Claude (see <b>Workouts</b> in the list), and you can edit it.</p>
       <div class="field" data-path="week"></div>
       <div id="week" class="week"></div>
+    </div>
+
+    <div class="card">
+      <h2>Training brief for Claude</h2>
+      <p class="muted">Claude reads this every week when it writes the plan. Everyone in the pact does the same plan.</p>
+      <div class="field" data-path="training.minutes" style="max-width:200px">
+        <label for="t-minutes">Minutes per day</label>
+        <input id="t-minutes" type="number" min="5" max="90" step="1">
+      </div>
+      <div class="field" data-path="training.notes">
+        <label for="t-notes">What Claude should know</label>
+        <textarea id="t-notes" maxlength="1000" rows="4" placeholder="Equipment (e.g. a pair of 5 kg dumbbells, a mat), space (small room, no jumping), injuries (bad left knee), goals (lose weight, first pull-up)"></textarea>
+      </div>
     </div>
 
     <div class="card row spread">
@@ -115,7 +162,6 @@
     <div id="form-error" class="banner hidden"></div>
   </form>
 
-  <div id="flash" class="banner ok hidden"></div>
 </main>
 
 <datalist id="zones"></datalist>
@@ -127,11 +173,11 @@
   const SLOTS = { workout: 'Workout', light: 'Light', challenge: 'Challenge', optional: 'Optional' };
   const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'CAD', 'AUD'];
   const DEFAULT_WEEK = {
-    mon: { slot: 'workout', label: 'Workout A' }, tue: { slot: 'workout', label: 'Workout B' },
-    wed: { slot: 'light', label: 'Light: brisk walk' }, thu: { slot: 'workout', label: 'Workout C' },
-    fri: { slot: 'optional', label: 'Optional' }, sat: { slot: 'challenge', label: 'Challenge' },
-    sun: { slot: 'optional', label: 'Optional' },
+    mon: { slot: 'workout' }, tue: { slot: 'workout' }, wed: { slot: 'light' }, thu: { slot: 'workout' },
+    fri: { slot: 'optional' }, sat: { slot: 'challenge' }, sun: { slot: 'optional' },
   };
+  const DEFAULT_TRAINING = { minutes: 15, notes: '' };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
   const KEY = 'dailyReps.apiKey';
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
@@ -169,7 +215,7 @@
 
   // ---- Screens ---------------------------------------------------------------------------
   function gate(message) {
-    show($('gate'), true); show($('list'), false); show($('editor'), false);
+    show($('gate'), true); show($('list'), false); show($('editor'), false); show($('workouts'), false);
     $('gate-error').textContent = message || '';
     show($('gate-error'), !!message);
     $('key').focus();
@@ -181,7 +227,7 @@
   }
 
   async function showList() {
-    show($('gate'), false); show($('editor'), false); show($('list'), true);
+    show($('gate'), false); show($('editor'), false); show($('workouts'), false); show($('list'), true);
     let res;
     try { res = await api('GET', '/api/pacts'); } catch (e) { if (!e.handled) flash('Could not reach the app: ' + e.message); return; }
     if (res.status !== 200) { flash('Could not load pacts (HTTP ' + res.status + ').'); return; }
@@ -190,7 +236,9 @@
     for (const p of res.data.pacts) {
       ul.append(h('li', {},
         h('div', {}, h('h3', {}, p.name), h('div', { class: 'muted' }, p.members.map((m) => m.name).join(', '))),
-        h('button', { type: 'button', onclick: () => edit(p) }, 'Edit')));
+        h('div', { class: 'row' },
+          h('button', { type: 'button', onclick: () => workouts(p) }, 'Workouts'),
+          h('button', { type: 'button', onclick: () => edit(p) }, 'Edit'))));
     }
     show($('empty'), res.data.pacts.length === 0);
   }
@@ -209,14 +257,16 @@
   function edit(pact) {
     flash('');
     draft = pact
-      ? JSON.parse(JSON.stringify({ id: pact.id, version: pact.version, name: pact.name, members: pact.members, week: pact.week }))
-      : { name: '', members: [], week: JSON.parse(JSON.stringify(DEFAULT_WEEK)) };
+      ? clone({ id: pact.id, version: pact.version, name: pact.name, members: pact.members, week: pact.week, training: pact.training || DEFAULT_TRAINING })
+      : { name: '', members: [], week: clone(DEFAULT_WEEK), training: clone(DEFAULT_TRAINING) };
     if (!pact) draft.members = [blankMember(), blankMember()];
     for (const m of draft.members) m.charity.url = m.charity.url || '';
     $('editor-title').textContent = pact ? 'Edit ' + pact.name : 'New pact';
     $('pact-name').value = draft.name;
+    $('t-minutes').value = draft.training.minutes;
+    $('t-notes').value = draft.training.notes;
     show($('delete'), !!pact);
-    show($('list'), false); show($('editor'), true);
+    show($('list'), false); show($('workouts'), false); show($('editor'), true);
     renderMembers(); renderWeek(); clearErrors();
     $('pact-name').focus();
   }
@@ -258,16 +308,14 @@
 
   function renderWeek() {
     const box = $('week');
-    box.replaceChildren(h('div', { class: 'muted' }, 'Day'), h('div', { class: 'muted' }, 'Kind'), h('div', { class: 'muted' }, 'What to do'));
+    box.replaceChildren(h('div', { class: 'muted' }, 'Day'), h('div', { class: 'muted' }, 'Kind'));
     for (const d of DAYS) {
       const day = draft.week[d];
       box.append(
         h('div', { class: 'day' }, DAY_NAMES[d]),
         h('div', { class: 'field', 'data-path': 'week.' + d + '.slot', style: 'margin:0' },
           h('select', { 'aria-label': DAY_NAMES[d] + ' kind', onchange: (e) => (day.slot = e.target.value) },
-            Object.entries(SLOTS).map(([v, t]) => h('option', { value: v, selected: v === day.slot }, t)))),
-        h('div', { class: 'field', 'data-path': 'week.' + d + '.label', style: 'margin:0' },
-          input('week.' + d + '.label', day.label, (v) => (day.label = v), { maxlength: 60, 'aria-label': DAY_NAMES[d] + ' plan', placeholder: DEFAULT_WEEK[d].label })));
+            Object.entries(SLOTS).map(([v, t]) => h('option', { value: v, selected: v === day.slot }, t)))));
     }
   }
 
@@ -275,10 +323,11 @@
     document.querySelectorAll('.field.bad').forEach((f) => f.classList.remove('bad'));
     document.querySelectorAll('.err').forEach((e) => e.remove());
     show($('form-error'), false);
+    show($('w-error'), false);
   }
 
   /** Put each server issue under its field; issues with no matching field go in the banner. */
-  function showIssues(issues, fallback) {
+  function showIssues(issues, fallback, banner = $('form-error')) {
     clearErrors();
     const loose = [];
     let first;
@@ -290,16 +339,17 @@
       first = first || f;
     }
     if (loose.length || (!first && fallback)) {
-      $('form-error').textContent = loose.length ? loose.join(' ') : fallback;
-      show($('form-error'), true);
+      banner.textContent = loose.length ? loose.join(' ') : fallback;
+      show(banner, true);
     }
-    (first || $('form-error')).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    (first || banner).scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   async function save(e) {
     e.preventDefault();
     draft.name = $('pact-name').value;
-    const body = { name: draft.name, members: draft.members, week: draft.week };
+    draft.training = { minutes: $('t-minutes').value, notes: $('t-notes').value };
+    const body = { name: draft.name, members: draft.members, week: draft.week, training: draft.training };
     const btn = $('save');
     btn.disabled = true;
     try {
@@ -332,6 +382,152 @@
     }
   }
 
+  // ---- Workouts (one plan per week, written by Claude, editable) --------------------------
+  let wk;   // { pact, data: GET /plans response, week: selected Monday, draft: days being edited, dirty }
+
+  const enc = encodeURIComponent;
+  function dayLabel(monday, i) {
+    const d = new Date(monday + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + i);
+    return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  }
+  function textarea(path, value, set, attrs = {}) {
+    return h('textarea', { oninput: (e) => set(e.target.value), 'data-for': path, ...attrs }, value || '');
+  }
+  function markDirty() {
+    wk.dirty = true;
+    $('w-dirty').textContent = 'Unsaved changes';
+  }
+
+  async function workouts(pact, week) {
+    flash('');
+    show($('list'), false); show($('editor'), false); show($('workouts'), true);
+    $('w-title').textContent = 'Workouts: ' + pact.name;
+    let res;
+    try { res = await api('GET', '/api/pacts/' + enc(pact.id) + '/plans'); } catch (e) { if (!e.handled) flash('Could not reach the app: ' + e.message); return; }
+    if (res.status !== 200) { flash('Could not load the plans (HTTP ' + res.status + ').'); return; }
+    wk = { pact, data: res.data, week: week || res.data.current };
+    renderWorkouts();
+  }
+
+  function renderWorkouts() {
+    const { data, week, pact } = wk;
+    const plan = data.plans[week];
+    wk.draft = plan ? clone(plan.days) : null;
+    wk.dirty = false;
+    $('w-dirty').textContent = '';
+    clearErrors();
+
+    $('w-tabs').replaceChildren(
+      ...[[data.current, 'This week'], [data.next, 'Next week']].map(([w, name]) =>
+        h('button', { type: 'button', 'aria-pressed': String(w === week), onclick: () => selectWeek(w) }, name + ' · from ' + dayLabel(w, 0))));
+
+    const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    $('w-status').textContent = !plan
+      ? 'No plan for this week yet.' + (data.planner.configured ? ' The app writes it automatically about 2 days before the week starts, or generate it now.' : '')
+      : plan.source === 'claude'
+        ? 'Written by ' + plan.model + ' on ' + when(plan.updatedAt) + '.'
+        : 'Edited by hand on ' + when(plan.updatedAt) + (plan.model ? ' (first written by ' + plan.model + ').' : '.');
+    show($('w-setup'), !data.planner.configured);
+    $('w-generate').disabled = !data.planner.configured;
+    $('w-generate').textContent = plan ? 'Regenerate with Claude' : 'Generate with Claude';
+    show($('w-manual'), !plan);
+    renderDays();
+  }
+
+  function selectWeek(w) {
+    if (wk.dirty && !confirm('Discard your unsaved changes to this week?')) return;
+    wk.week = w;
+    renderWorkouts();
+  }
+
+  function renderDays() {
+    const box = $('w-days');
+    box.replaceChildren();
+    show($('w-actions'), !!wk.draft);
+    if (!wk.draft) return;
+    DAYS.forEach((d, i) => {
+      const day = wk.draft[d];
+      const p = 'days.' + d;
+      const set = (fn) => (v) => { fn(v); markDirty(); };
+      const slot = (wk.pact.week[d] || {}).slot || 'optional';
+      const exercises = h('div', {},
+        day.exercises.map((ex, j) =>
+          h('div', { class: 'ex' },
+            field(p + '.exercises.' + j + '.name', j ? '' : 'Exercise', input(p + '.exercises.' + j + '.name', ex.name, set((v) => (ex.name = v)), { maxlength: 80, 'aria-label': 'Exercise ' + (j + 1) })),
+            field(p + '.exercises.' + j + '.detail', j ? '' : 'Sets, reps or time, and a cue', input(p + '.exercises.' + j + '.detail', ex.detail, set((v) => (ex.detail = v)), { maxlength: 160, 'aria-label': 'Exercise ' + (j + 1) + ' detail' })),
+            h('button', { type: 'button', class: 'link', style: j ? '' : 'margin-top:22px', onclick: () => { day.exercises.splice(j, 1); markDirty(); renderDays(); } }, 'Remove'))));
+      box.append(h('div', { class: 'card day-card' },
+        h('h3', { style: 'margin-bottom:10px' }, dayLabel(wk.week, i), h('span', { class: 'badge ' + slot }, SLOTS[slot])),
+        h('div', { class: 'grid' },
+          field(p + '.title', 'Title', input(p + '.title', day.title, set((v) => (day.title = v)), { maxlength: 80 })),
+          field(p + '.minutes', 'Minutes', input(p + '.minutes', day.minutes, set((v) => (day.minutes = v)), { type: 'number', min: '0', max: '180' }))),
+        h('div', { class: 'field', 'data-path': p + '.exercises' }),
+        exercises,
+        h('button', { type: 'button', disabled: day.exercises.length >= 15, style: 'margin:4px 0 10px', onclick: () => {
+          day.exercises.push({ name: '', detail: '' }); markDirty(); renderDays();
+          document.querySelector('[data-for="' + p + '.exercises.' + (day.exercises.length - 1) + '.name"]').focus();
+        } }, 'Add exercise'),
+        field(p + '.notes', 'Notes (easier and harder versions, cues)', textarea(p + '.notes', day.notes, set((v) => (day.notes = v)), { maxlength: 600, rows: 2 }))));
+    });
+  }
+
+  function writeByHand() {
+    const m = (wk.pact.training || DEFAULT_TRAINING).minutes;
+    wk.draft = Object.fromEntries(DAYS.map((d) => {
+      const slot = (wk.pact.week[d] || {}).slot;
+      return [d, { title: slot === 'optional' ? 'Optional' : '', minutes: slot === 'light' ? Math.round(m / 2) : m, exercises: [], notes: '' }];
+    }));
+    show($('w-manual'), false);
+    markDirty();
+    renderDays();
+  }
+
+  async function generate() {
+    const plan = wk.data.plans[wk.week];
+    if ((plan || wk.dirty) && !confirm('Replace this week with a new plan from Claude? Your changes to this week will be lost.')) return;
+    const btn = $('w-generate');
+    btn.disabled = true;
+    btn.textContent = 'Claude is writing the week (up to a minute)...';
+    try {
+      const res = await api('POST', '/api/pacts/' + enc(wk.pact.id) + '/plans/' + wk.week + '/generate', plan ? { version: plan.version } : {});
+      if (res.status === 200) {
+        wk.data.plans[wk.week] = res.data;
+        renderWorkouts();
+        flash('Claude wrote a new plan for this week.');
+        return;
+      }
+      showIssues([], (res.data && res.data.message) || 'Generating failed (HTTP ' + res.status + ').', $('w-error'));
+    } catch (err) {
+      if (!err.handled) showIssues([], 'Could not reach the app: ' + err.message, $('w-error'));
+    } finally {
+      btn.disabled = !wk.data.planner.configured;
+      btn.textContent = wk.data.plans[wk.week] ? 'Regenerate with Claude' : 'Generate with Claude';
+    }
+  }
+
+  async function saveWeek(e) {
+    e.preventDefault();
+    const plan = wk.data.plans[wk.week];
+    const btn = $('w-save');
+    btn.disabled = true;
+    try {
+      const res = await api('PUT', '/api/pacts/' + enc(wk.pact.id) + '/plans/' + wk.week, { days: wk.draft, ...(plan ? { version: plan.version } : {}) });
+      if (res.status === 200) {
+        wk.data.plans[wk.week] = res.data;
+        renderWorkouts();
+        flash('Saved the week.');
+        return;
+      }
+      const d = res.data || {};
+      showIssues(d.issues, d.message || 'Save failed (HTTP ' + res.status + ').', $('w-error'));
+    } catch (err) {
+      if (!err.handled) showIssues([], 'Could not reach the app: ' + err.message, $('w-error'));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ---- Wire up ---------------------------------------------------------------------------
   const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [localZone];
   $('zones').replaceChildren(...zones.map((z) => h('option', { value: z })));
@@ -355,6 +551,10 @@
   });
   $('delete').addEventListener('click', remove);
   $('editor').addEventListener('submit', save);
+  $('w-back').addEventListener('click', () => { if (wk && wk.dirty && !confirm('Discard your unsaved changes to this week?')) return; flash(''); showList(); });
+  $('w-generate').addEventListener('click', generate);
+  $('w-manual').addEventListener('click', writeByHand);
+  $('w-form').addEventListener('submit', saveWeek);
 
   if (sessionStorage.getItem(KEY)) showList(); else gate();
 })();

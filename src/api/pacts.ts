@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import { maskPhone } from '../logger';
 import { pactInput, slug, toPact, type Pact, type StoredPact } from '../pact/model';
-import { safeEqual } from '../whatsapp/signature';
+import { requireApiKey } from './auth';
 import type { ApiDeps } from './server';
 
 // web/setup.html sits at the project root, next to src/ and dist/ (the Dockerfile copies it).
 const SETUP_PAGE = join(__dirname, '..', '..', 'web', 'setup.html');
 
-function issues(error: z.ZodError) {
+export function issues(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
 }
 
@@ -40,11 +40,7 @@ export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiD
       .send(page);
   });
 
-  const requireKey = async (req: FastifyRequest, reply: FastifyReply) => {
-    if (!safeEqual(req.headers['x-api-key'] as string | undefined, config.API_KEY)) {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
-  };
+  const requireKey = requireApiKey(config.API_KEY);
 
   app.get('/api/pacts', { preHandler: requireKey }, async () => ({ pacts: await store.listPacts() }));
 

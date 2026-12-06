@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { DEFAULT_WEEK, pactInput, toPact } from '../src/pact/model';
+import { unconfiguredPlanner } from '../src/plan/planner';
+import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { SweepResult } from '../src/work/runner';
 import { silentLogger, testConfig } from './helpers';
@@ -31,12 +33,18 @@ function input(overrides: Record<string, unknown> = {}) {
 }
 
 describe('pact model', () => {
-  it('normalizes phones and fills empty labels from the default week', () => {
-    const parsed = pactInput.parse(input({ week: { ...DEFAULT_WEEK, mon: { slot: 'workout', label: '' } } }));
+  it('normalizes phones, keeps only day kinds and defaults the training brief', () => {
+    const parsed = pactInput.parse(input({ week: { ...DEFAULT_WEEK, mon: { slot: 'workout', label: 'old field' } } }));
     expect(parsed.members[0]?.phone).toBe('15551234567');
     const pact = toPact('morning-crew', parsed);
-    expect(pact.week.mon.label).toBe('Workout A');
+    expect(pact.week.mon).toEqual({ slot: 'workout' });
+    expect(pact.training).toEqual({ minutes: 15, notes: '' });
     expect(pact.members.map((m) => m.id)).toEqual(['sam', 'alex']);
+  });
+
+  it('checks the training brief', () => {
+    const res = pactInput.safeParse(input({ training: { minutes: 2, notes: 'x'.repeat(1001) } }));
+    expect(res.error!.issues.map((i) => i.path.join('.'))).toEqual(expect.arrayContaining(['training.minutes', 'training.notes']));
   });
 
   it('rejects duplicate phones, a bad time zone and an all-optional week', () => {
@@ -69,7 +77,7 @@ describe('pact routes', () => {
 
   beforeEach(() => {
     store = new MemoryStore();
-    app = buildServer({ config: testConfig, runner, store, logger: silentLogger });
+    app = buildServer({ config: testConfig, runner, store, plans: new PlanService(store, unconfiguredPlanner, silentLogger), logger: silentLogger });
   });
 
   it('serves the setup page with a strict CSP and no product brand in the title', async () => {

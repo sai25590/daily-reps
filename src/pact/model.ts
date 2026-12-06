@@ -30,7 +30,10 @@ export interface Pact {
   id: string;
   name: string;
   members: Member[];
-  week: Record<Day, { slot: Slot; label: string }>;
+  /** Which days are required. What to do on each day is decided every week by the planner (src/plan). */
+  week: Record<Day, { slot: Slot }>;
+  /** What the planner should know: shared by everyone in the pact. */
+  training: { minutes: number; notes: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -39,14 +42,16 @@ export interface Pact {
 export type StoredPact = Pact & { version: string };
 
 export const DEFAULT_WEEK: Pact['week'] = {
-  mon: { slot: 'workout', label: 'Workout A' },
-  tue: { slot: 'workout', label: 'Workout B' },
-  wed: { slot: 'light', label: 'Light: brisk walk' },
-  thu: { slot: 'workout', label: 'Workout C' },
-  fri: { slot: 'optional', label: 'Optional' },
-  sat: { slot: 'challenge', label: 'Challenge' },
-  sun: { slot: 'optional', label: 'Optional' },
+  mon: { slot: 'workout' },
+  tue: { slot: 'workout' },
+  wed: { slot: 'light' },
+  thu: { slot: 'workout' },
+  fri: { slot: 'optional' },
+  sat: { slot: 'challenge' },
+  sun: { slot: 'optional' },
 };
+
+export const DEFAULT_TRAINING: Pact['training'] = { minutes: 15, notes: '' };
 
 function isTimeZone(tz: string): boolean {
   try {
@@ -84,16 +89,21 @@ const memberInput = z.object({
   }),
 });
 
-const dayInput = z.object({
-  slot: z.enum(SLOTS),
-  label: z.string().trim().max(60).default(''),
-});
+const dayInput = z.object({ slot: z.enum(SLOTS) });
+
+const trainingInput = z
+  .object({
+    minutes: z.coerce.number().int('Whole minutes').min(5, 'At least 5 minutes').max(90, 'At most 90 minutes'),
+    notes: z.string().trim().max(1000, 'Keep it under 1000 characters').default(''),
+  })
+  .default(DEFAULT_TRAINING);
 
 export const pactInput = z
   .object({
     name: z.string().trim().min(1, 'Give the pact a name').max(60),
     members: z.array(memberInput).min(2, 'A pact needs at least 2 members').max(8, 'At most 8 members'),
     week: z.object(Object.fromEntries(DAYS.map((d) => [d, dayInput])) as Record<Day, typeof dayInput>),
+    training: trainingInput,
   })
   .superRefine((p, ctx) => {
     const seen = { phone: new Map<string, number>(), name: new Map<string, number>() };
@@ -135,10 +145,9 @@ export function toPact(id: string, input: PactInput, previous?: Pact, now = new 
       stake: { amount: m.stake.amount, currency: m.stake.currency },
     };
   });
-  const week = Object.fromEntries(
-    DAYS.map((d) => [d, { slot: input.week[d].slot, label: input.week[d].label || DEFAULT_WEEK[d].label }]),
-  ) as Pact['week'];
-  return { id, name: input.name, members, week, createdAt: previous?.createdAt ?? at, updatedAt: at };
+  const week = Object.fromEntries(DAYS.map((d) => [d, { slot: input.week[d].slot }])) as Pact['week'];
+  const training = { minutes: input.training.minutes, notes: input.training.notes };
+  return { id, name: input.name, members, week, training, createdAt: previous?.createdAt ?? at, updatedAt: at };
 }
 
 export function slug(s: string): string {

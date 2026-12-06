@@ -122,7 +122,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps roadmap: the pact</h1>
-<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so is the pact setup page (<code>/setup</code>). The rest of the pact (morning cards, check-ins, the ledger) is a proposal for review and not built yet.</p>
+<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: Opus writes each week's workouts fresh, and you can edit them on the page. The rest of the pact (morning cards, check-ins, the ledger) is a proposal for review and not built yet.</p>
 <nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Features</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
@@ -177,11 +177,12 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <section class="band alt" id="features">
 <div class="wrap">
 <h2>Features, in the order they would ship</h2>
-<p>Phase 1 is a complete pact on its own, with a fixed rotation of plans. Each later phase adds one AI job on top.</p>
+<p>Phase 1 is a complete pact on its own. Decided since: Opus writes the weekly plan from Phase 1 instead of a fixed rotation (built). Each later phase adds one AI job on top.</p>
 <div class="feat">
 <div class="card first"><h3>Phase 1: the pact</h3><p class="tag">No AI. Ships first.</p><ul>
 <li><b>One app first (built).</b> Merge the api and worker, replace Service Bus with the Cosmos inbox and outbox, add the 15-minute scheduled job. Today's notifications keep working.</li>
-<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which. Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
+<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which, and a training brief for Claude (minutes per day, equipment, injuries, goals). Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
+<li><b>Weekly plan by Opus (built).</b> Each tick fills in any missing week: this week's at once, next week's from Saturday. Opus 5.5 on Microsoft Foundry writes it from the training brief and the last 3 weeks, so every week changes. Every field is editable on the page, and Regenerate asks first. Stored in the Cosmos <code>plans</code> container, one item per pact-week. Until Foundry is connected, weeks are written by hand.</li>
 <li><b>Morning card.</b> Today's workout with Done, Swap and Excuse buttons, at a time each person picks.</li>
 <li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds.</li>
 <li><b>Evening reminder.</b> 8 pm local, only on a required day with no check-in yet.</li>
@@ -189,7 +190,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <li><b>Excused days.</b> Sick or Travel, no penalty, the partner is told. <b>Pause</b> covers a long trip.</li>
 <li><b>Misses and the ledger.</b> The day closes at local midnight; late check-ins count until 9 am. Then an IOU is recorded. PAID settles it; the partner confirms.</li>
 <li><b>Text commands.</b> STATUS (this week, streak, IOUs), HELP, PAUSE, STOP.</li>
-<li><b>Sunday summary</b> and next week's plan, from a fixed rotation of tested workouts.</li>
+<li><b>Sunday summary</b> with next week's plan (already written by Opus, see above).</li>
 </ul></div>
 <div class="card"><h3>Phase 2: challenge day</h3><p class="tag">Claude Haiku 5.5, a few cents a year.</p><ul>
 <li><b>Free-form results.</b> "plank 1:35, then 22 push-ups, knees after 15" becomes plank 95 s and push-ups 22 (15 full).</li>

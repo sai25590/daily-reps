@@ -1,11 +1,12 @@
 import { CosmosClient, type Container } from '@azure/cosmos';
 import type { TokenCredential } from '@azure/identity';
 import type { Pact, StoredPact } from '../pact/model';
+import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /**
- * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox` and `outbox`,
+ * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts` and `plans`,
  * all partitioned on /id. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
@@ -13,6 +14,7 @@ export class CosmosStore implements Store {
   private readonly contacts: Container;
   private readonly work: Record<Box, Container>;
   private readonly pacts: Container;
+  private readonly plans: Container;
 
   constructor(endpoint: string, database: string, credential: TokenCredential) {
     const db = new CosmosClient({ endpoint, aadCredentials: credential }).database(database);
@@ -20,6 +22,34 @@ export class CosmosStore implements Store {
     this.contacts = db.container('contacts');
     this.work = { inbox: db.container('inbox'), outbox: db.container('outbox') };
     this.pacts = db.container('pacts');
+    this.plans = db.container('plans');
+  }
+
+  async getPlan(id: string): Promise<StoredWeekPlan | undefined> {
+    const { resource } = await this.plans.item(id, id).read<WeekPlan & { _etag: string }>();
+    return resource ? fromCosmos(resource) : undefined;
+  }
+
+  async createPlan(plan: WeekPlan): Promise<boolean> {
+    try {
+      await this.plans.items.create(plan);
+      return true;
+    } catch (err) {
+      if ((err as { code?: number }).code === 409) return false;
+      throw err;
+    }
+  }
+
+  async replacePlan(plan: WeekPlan, version: string): Promise<'ok' | 'conflict' | 'missing'> {
+    try {
+      await this.plans.item(plan.id, plan.id).replace(plan, { accessCondition: { type: 'IfMatch', condition: version } });
+      return 'ok';
+    } catch (err) {
+      const code = (err as { code?: number }).code;
+      if (code === 412) return 'conflict';
+      if (code === 404) return 'missing';
+      throw err;
+    }
   }
 
   async listPacts(): Promise<StoredPact[]> {
@@ -187,8 +217,9 @@ async function mutate<T extends { id: string }>(container: Container, id: string
 }
 
 /** Drop Cosmos system fields; the ETag becomes the pact's version. */
-function fromCosmos(doc: Pact & { _etag: string }): StoredPact {
-  const { _etag, _rid, _self, _ts, _attachments, ...pact } = doc as Pact & Record<string, unknown> & { _etag: string };
+/** Drop Cosmos system fields; the ETag becomes `version`. */
+function fromCosmos<T extends { id: string }>(doc: T & { _etag: string }): T & { version: string } {
+  const { _etag, _rid, _self, _ts, _attachments, ...rest } = doc as T & Record<string, unknown> & { _etag: string };
   void _rid, _self, _ts, _attachments;
-  return { ...(pact as Pact), version: _etag };
+  return { ...(rest as unknown as T), version: _etag };
 }

@@ -16,6 +16,14 @@ const schema = z
     COSMOS_ENDPOINT: z.string().url().optional(),
     COSMOS_DATABASE: z.string().default('whatsapp'),
 
+    // Claude on Microsoft Foundry writes the weekly workout plans. Empty resource = plans are written by hand.
+    ANTHROPIC_FOUNDRY_RESOURCE: z.string().trim().optional(),
+    // Optional: without a key the app signs in to Foundry with its Azure identity (managed identity in Azure, `az login` locally).
+    ANTHROPIC_FOUNDRY_API_KEY: z.string().trim().optional(),
+    CLAUDE_MODEL: z.string().trim().default('claude-opus-5-5'),
+    // Optional second deployment, tried if CLAUDE_MODEL declines a request.
+    CLAUDE_FALLBACK_MODEL: z.string().trim().optional(),
+
     APPLICATIONINSIGHTS_CONNECTION_STRING: z.string().optional(),
   })
   .superRefine((c, ctx) => {

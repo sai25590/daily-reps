@@ -1,11 +1,13 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { Config } from '../config';
 import type { Logger } from '../logger';
+import type { PlanService } from '../plan/service';
 import type { Store } from '../store/types';
 import type { WorkRunner } from '../work/runner';
 import { registerInternalRoutes } from './internal';
 import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
+import { registerPlanRoutes } from './plans';
 import { registerWebhookRoutes } from './webhook';
 
 declare module 'fastify' {
@@ -18,6 +20,7 @@ export interface ApiDeps {
   config: Pick<Config, 'WHATSAPP_APP_SECRET' | 'WHATSAPP_VERIFY_TOKEN' | 'API_KEY'>;
   runner: Pick<WorkRunner, 'submit' | 'sweep'>;
   store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact'>;
+  plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   logger: Logger;
 }
 
@@ -44,5 +47,6 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerNotificationRoutes(app, deps);
   registerInternalRoutes(app, deps);
   registerPactRoutes(app, deps);
+  registerPlanRoutes(app, deps);
   return app;
 }

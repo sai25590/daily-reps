@@ -1,4 +1,5 @@
 import type { Pact, StoredPact } from '../pact/model';
+import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
 
 export interface MessageRecord {
@@ -62,6 +63,11 @@ export interface Store {
   /** Replace only if the stored version is still `version`: 'conflict' means someone saved in between. */
   replacePact(pact: Pact, version: string): Promise<'ok' | 'conflict' | 'missing'>;
   deletePact(id: string): Promise<boolean>;
+
+  getPlan(id: string): Promise<StoredWeekPlan | undefined>;
+  /** false if a plan with this id exists already. */
+  createPlan(plan: WeekPlan): Promise<boolean>;
+  replacePlan(plan: WeekPlan, version: string): Promise<'ok' | 'conflict' | 'missing'>;
 
   recordSent(r: { wamid: string; to: string; requestId: string; template: string; reference?: string }): Promise<void>;
   recordStatus(s: { wamid: string; status: DeliveryStatus; timestamp: string; errors?: MessageStatus['errors'] }): Promise<void>;

@@ -11,6 +11,8 @@
     "whatsappAppSecret": { "value": "${WHATSAPP_APP_SECRET}" },
     "whatsappVerifyToken": { "value": "${WHATSAPP_VERIFY_TOKEN}" },
     "apiKey": { "value": "${API_KEY}" },
-    "apiImageName": { "value": "${SERVICE_API_IMAGE_NAME=}" }
+    "apiImageName": { "value": "${SERVICE_API_IMAGE_NAME=}" },
+    "anthropicFoundryResource": { "value": "${ANTHROPIC_FOUNDRY_RESOURCE=}" },
+    "claudeModel": { "value": "${CLAUDE_MODEL=claude-opus-5-5}" }
   }
 }

@@ -13,6 +13,8 @@ param whatsappVerifyToken string
 @secure()
 param apiKey string
 param apiImageName string
+param anthropicFoundryResource string
+param claudeModel string
 
 var placeholderImage = 'mcr.microsoft.com/k8se/quickstart:latest'
 
@@ -128,6 +130,7 @@ var cosmosContainerSpecs = [
   { name: 'messages', ttl: 0 }
   { name: 'contacts', ttl: 0 }
   { name: 'pacts', ttl: 0 }
+  { name: 'plans', ttl: 0 }
   { name: 'inbox', ttl: 30 * 24 * 3600 }
   { name: 'outbox', ttl: 30 * 24 * 3600 }
 ]
@@ -194,6 +197,9 @@ var appEnv = [
   { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
   { name: 'COSMOS_DATABASE', value: cosmosDb.name }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
+  // Claude signs in with the managed identity (no key): it needs a role on the Foundry resource, see README 3.6.
+  { name: 'ANTHROPIC_FOUNDRY_RESOURCE', value: anthropicFoundryResource }
+  { name: 'CLAUDE_MODEL', value: claudeModel }
 ]
 
 // The one app: webhooks, /api/notifications, /internal/tick and all processing. Still named "api" so its
