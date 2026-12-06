@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../src/api/server';
+import { createLogger } from '../src/logger';
 import type { Queue, QueueName } from '../src/queue/types';
 import { sign, silentLogger, statusPayload, testConfig, textMessagePayload } from './helpers';
 
@@ -44,6 +45,22 @@ describe('API', () => {
         query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'nope', 'hub.challenge': '12345' },
       });
       expect(res.statusCode).toBe(403);
+    });
+
+    it('never writes the verify token to the logs, even on a mistyped path', async () => {
+      const lines: string[] = [];
+      const logger = createLogger('debug', { write: (s: string) => void lines.push(s) });
+      const logged = buildServer({ config: testConfig, queue, logger });
+      const token = testConfig.WHATSAPP_VERIFY_TOKEN;
+      const qs = `hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}&hub_verify_token=${token}`;
+
+      expect((await logged.inject({ method: 'GET', url: `/webhooks/whatsapp?${qs}` })).statusCode).toBe(200);
+      expect((await logged.inject({ method: 'GET', url: `/webhooks/whatsap?${qs}` })).statusCode).toBe(404);
+
+      const out = lines.join('');
+      expect(out).toContain('incoming request');
+      expect(out).toContain('[redacted]');
+      expect(out).not.toContain(token);
     });
   });
 

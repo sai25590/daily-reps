@@ -33,6 +33,9 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
 
   app.get('/healthz', { logLevel: 'silent' }, async () => ({ status: 'ok' }));
 
+  // Fastify's default 404 logs the full URL, query string included; a mistyped webhook path would log the verify token.
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'not found' }));
+
   registerWebhookRoutes(app, deps);
   registerNotificationRoutes(app, deps);
   return app;

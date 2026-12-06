@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Reps architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap">
+<style>
+/* VOICE work: a technical explainer for the owner of the system
+   IDEA an instrument panel with a route map: stations on two lanes, a token travelling the chosen path
+   PICTURE the whole system as one map, animated per scenario, with the active hop lit in orange
+   COLOUR aluminium ground, black ink for outbound, steel blue for inbound, orange pointer for the moving message
+   TYPE Geist 700 for titles and figures, Geist 400 for text
+   LAYOUT title across the top, map full width under it, steps beside the controls; phone: map scrolls sideways and follows the token */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#ececee);--mute:light-dark(#5b5f66,#a3a7ae);--panel:light-dark(#f6f6f7,#1d1f22);--edge:light-dark(#c9cbd0,#33363b);--z1:light-dark(#e1e3e6,#191b1e);--z2:light-dark(#d8dde4,#1b2129);--z3:light-dark(#e2dfe6,#201d24);--in:light-dark(#2a62c9,#79a8ff);--hot:#ff4f00}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{color:var(--mute);font-size:17px;margin-top:12px}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px 32px;margin-bottom:20px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.figwrap{overflow-x:auto;border-top:3px solid var(--ink);background:var(--panel);margin-top:16px}
+.fig{position:relative;height:480px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Geist,system-ui,sans-serif;fill:var(--ink)}
+.play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;margin-top:20px}
+.now{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:18px 20px}
+.count{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.count small{font-size:17px;color:var(--mute);font-weight:500}
+.now h3{margin:10px 0 6px;font-size:19px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px;padding:9px 10px;border-radius:8px;cursor:pointer;color:var(--mute)}
+ol.steps li::before{content:counter(s);font-weight:700;font-variant-numeric:tabular-nums}
+ol.steps li.on{background:var(--panel);color:var(--ink);box-shadow:inset 3px 0 0 var(--hot)}
+ol.steps li b{color:var(--ink);font-weight:500}
+.note{font-size:14px;color:var(--mute);margin-top:10px}
+.alt{background:var(--panel)}
+.scroll{overflow-x:auto}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--edge);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:700;white-space:nowrap}
+code{font-size:.9em;overflow-wrap:anywhere}
+.ladder{display:grid;gap:10px}
+.rung{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) auto;gap:6px 20px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--edge)}
+.rung h3{margin:0;font-size:17px}
+.rung .lim{font-weight:700;font-size:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rung p{margin:0}
+.life{max-width:640px;width:100%;height:auto;display:block;margin:6px 0 4px;color:var(--ink)}
+.card{background:var(--bg);border:1px solid var(--edge);border-radius:10px;padding:18px 20px}
+.card h3{margin:0 0 8px;font-size:18px}
+.card ul{margin:0;padding-left:18px}
+.card li{margin-bottom:4px}
+@media(max-width:860px){.play,.cols{grid-template-columns:minmax(0,1fr)}.rung{grid-template-columns:minmax(0,1fr) auto}.rung p{grid-column:1/-1}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--edge)}.stack td{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;border:0;padding:3px 0;white-space:normal}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+<div class="wrap">
+<div class="top">
+<div>
+<h1>Daily Reps architecture</h1>
+<p class="lede">One Docker image runs as two Azure Container Apps. The api accepts work fast and hands it to a queue; the worker does the slow part, sending to Meta and retrying, and processes what Meta sends back.</p>
+</div>
+</div>
+<div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
+</div>
+</header>
+<main>
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of Daily Reps: caller, api, outbound and inbound queues, worker, Meta Graph API and phone, with Key Vault, dead-letter queue and Cosmos DB below."></svg></div></div>
+<div class="play">
+<div class="now" aria-live="polite">
+<div class="count" id="count">1 <small>of 6</small></div>
+<h3 id="stitle"></h3>
+<p id="stext" style="margin:0"></p>
+<div class="ctl">
+<button id="prev" aria-label="Previous step">Back</button>
+<button id="pp">Pause</button>
+<button id="next" aria-label="Next step">Next</button>
+</div>
+</div>
+<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message. Black lines: outbound (you → phone). Blue lines: inbound (phone → you). Click a step to jump to it.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>The pieces and what each one does</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Piece</th><th>Azure resource</th><th>Job</th><th>Code</th></tr></thead>
+<tbody>
+<tr><td>api</td><td>Container App <code>ca-api-*</code>, public HTTPS, 1–5 replicas (scales at 50 concurrent requests)</td><td>Checks <code>x-api-key</code>, validates the phone number and template, queues the request and answers <code>202</code>. Answers Meta's verify handshake and checks the signature on every webhook.</td><td><code>src/api/</code></td></tr>
+<tr><td>worker</td><td>Container App <code>ca-worker-*</code>, no public address, 1–5 replicas (scales at 20 waiting messages)</td><td>Skips opted-out numbers, sends the template to Meta with retries, records the message. Saves delivery statuses and handles STOP / START.</td><td><code>src/worker/</code>, <code>src/whatsapp/</code></td></tr>
+<tr><td>Queues</td><td>Service Bus Standard: <code>outbound</code>, <code>inbound</code></td><td>Decouple the api from the worker, so a slow or failing Meta never slows your callers. Drop duplicates, redeliver on failure, set aside what can't succeed.</td><td><code>src/queue/</code></td></tr>
+<tr><td>Database</td><td>Cosmos DB, serverless: <code>messages</code>, <code>contacts</code></td><td><code>messages</code>: one record per sent message (wamid), with its latest status. <code>contacts</code>: opt-out flag and time of the last message from each number.</td><td><code>src/store/</code></td></tr>
+<tr><td>Secrets</td><td>Key Vault</td><td>Holds the access token, app secret, verify token and API key. The apps read them by reference and cache them for up to about 30 minutes.</td><td><code>infra/</code></td></tr>
+<tr><td>Identity</td><td>One user-assigned managed identity</td><td>Both apps use it to pull the image and to reach Key Vault, Service Bus and Cosmos. No connection strings or keys anywhere.</td><td><code>infra/</code></td></tr>
+<tr><td>Image</td><td>Container Registry (Basic)</td><td><code>azd</code> builds the image in Azure from the Dockerfile; <code>ROLE=api</code> or <code>ROLE=worker</code> picks what it runs.</td><td><code>Dockerfile</code></td></tr>
+<tr><td>Monitoring</td><td>Log Analytics (30 days) + Application Insights</td><td>Console logs from both apps, request traces and failures. Phone numbers are masked; secrets are redacted.</td><td><code>src/telemetry.ts</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap cols">
+<div>
+<h2>When things go wrong</h2>
+<p>Each layer catches a different kind of failure, so a message is either sent once or set aside where you can see it, never lost silently or sent twice.</p>
+<div class="ladder">
+<div class="rung"><h3>Quick retries in the worker</h3><span class="lim">4 tries</span><p>Meta throttling (429), Meta errors (5xx), timeouts and known temporary error codes. Waits as long as Meta's <code>Retry-After</code> asks, otherwise about 0.5 s, 1 s, 2 s. Each call times out after 15 s.</p></div>
+<div class="rung"><h3>Redelivery by the queue</h3><span class="lim">10 deliveries</span><p>If the worker still fails or crashes, Service Bus hands the message out again after its 1-minute lock expires.</p></div>
+<div class="rung"><h3>Dead-letter queue</h3><span class="lim">no retry</span><p>Permanent errors go straight here, for example #131030 (number not allowed) or an unknown template, as does anything that used up its 10 deliveries.</p></div>
+<div class="rung"><h3>Duplicate detection</h3><span class="lim">1 hour</span><p>Your <code>Idempotency-Key</code> becomes the queue message id; Service Bus drops a repeat within an hour. Webhook events are deduplicated by message id and status.</p></div>
+<div class="rung"><h3>Webhook safety</h3><span class="lim">Meta retries</span><p>The api answers Meta <code>200</code> only after the event is safely queued. If queueing fails it answers 5xx, and Meta sends the webhook again.</p></div>
+</div>
+</div>
+<div>
+<h2>A message's status only moves forward</h2>
+<p>Webhooks can arrive late, twice or out of order. The store ranks statuses, so a late "delivered" can't overwrite "read". "Failed" is final.</p>
+<svg class="life" viewBox="0 0 560 170" role="img" aria-label="Status lifecycle: sent, then delivered, then read; a sent or delivered message can end in failed.">
+<defs><marker id="la" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="2">
+<rect x="10" y="30" width="130" height="48" rx="8"/><rect x="215" y="30" width="130" height="48" rx="8"/><rect x="420" y="30" width="130" height="48" rx="8" stroke="#ff4f00" stroke-width="3"/>
+<rect x="215" y="118" width="130" height="44" rx="8" stroke-dasharray="5 4"/>
+<path d="M140 54H213" marker-end="url(#la)"/><path d="M345 54H418" marker-end="url(#la)"/>
+<path d="M75 78V140H213" marker-end="url(#la)"/><path d="M280 78V116" marker-end="url(#la)"/>
+</g>
+<g font-size="16" text-anchor="middle" fill="currentColor"><text x="75" y="59">sent</text><text x="280" y="59">delivered</text><text x="485" y="59">read</text><text x="280" y="145">failed</text></g>
+<g font-size="13" fill="currentColor" opacity=".75"><text x="10" y="18">worker records it</text><text x="215" y="18">Meta webhook</text><text x="420" y="18">Meta webhook</text></g>
+</svg>
+<p class="note">Statuses only arrive once the Meta app is published; until then only the dashboard's Test events come through.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Four checks keep it locked</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Check</th><th>Between</th><th>How</th><th>Setting</th></tr></thead>
+<tbody>
+<tr><td>API key</td><td>Your caller → api</td><td>Header <code>x-api-key</code> must match. Anyone without it gets <code>401</code>.</td><td><code>API_KEY</code></td></tr>
+<tr><td>Access token</td><td>worker → Meta</td><td>Sent as a bearer token on every Graph API call. Use a system-user token that doesn't expire.</td><td><code>WHATSAPP_ACCESS_TOKEN</code></td></tr>
+<tr><td>Signature</td><td>Meta → api</td><td>HMAC-SHA256 of the raw body with the app secret, compared in constant time. Forged webhooks get <code>401</code>.</td><td><code>WHATSAPP_APP_SECRET</code></td></tr>
+<tr><td>Verify token</td><td>Meta → api, once</td><td>Proves you own the callback URL when you click Verify and save. Redacted in logs.</td><td><code>WHATSAPP_VERIFY_TOKEN</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap cols">
+<div class="card">
+<h3>On your PC: <code>npm run dev</code></h3>
+<ul>
+<li><code>ROLE=all</code>: api and worker in one process.</li>
+<li>Queue and store in memory (<code>QUEUE_DRIVER=memory</code>, <code>STORE_DRIVER=memory</code>). Nothing survives a restart; 3 delivery attempts.</li>
+<li>Secrets from <code>.env</code>.</li>
+<li>Webhooks reach you through <code>devtunnel</code>.</li>
+</ul>
+</div>
+<div class="card">
+<h3>On Azure: <code>azd up</code></h3>
+<ul>
+<li>Same image, two apps: <code>ROLE=api</code> and <code>ROLE=worker</code>.</li>
+<li>Service Bus and Cosmos DB (<code>servicebus</code>, <code>cosmos</code> drivers), reached with the managed identity.</li>
+<li>Secrets from Key Vault.</li>
+<li>Webhooks go to the api's public URL. Meta has one callback URL, so it points at either Azure or your tunnel.</li>
+<li>About $20–40 a month, mostly Service Bus Standard and the always-on replicas.</li>
+</ul>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+{
+const S=[
+{n:'Send a workout',steps:[
+['caller>api','You call the api','POST /api/notifications with your x-api-key, the phone number and the template. The api checks the key and validates the body.'],
+['api>sbo','Queued, answered 202','The api puts the request on the outbound queue, with your Idempotency-Key as its id, and answers 202 straight away. It never calls Meta itself.'],
+['sbo>worker','Worker picks it up','The worker takes the message from the queue and checks the contacts container: an opted-out number is skipped.'],
+['worker>meta','Sent to Meta','The worker calls Graph API POST /{phone-number-id}/messages with the access token.'],
+['meta>phone','Delivered to WhatsApp','Meta delivers the template message to the phone.'],
+['worker>cosmos','Recorded','The worker saves the message id (wamid) as sent in the messages container.']]},
+{n:'Delivery status',steps:[
+['phone>meta','The phone receives it','WhatsApp on the phone confirms delivery, and later that it was read.'],
+['meta>api','Meta calls your webhook','Meta POSTs to /webhooks/whatsapp. The api checks the X-Hub-Signature-256 signature with your app secret.'],
+['api>sbi','Queued, answered 200','The status event goes on the inbound queue, deduplicated by message id and status, then the api tells Meta 200.'],
+['sbi>worker','Worker processes it','The worker reads the status: sent, delivered, read or failed.'],
+['worker>cosmos','Status saved','The messages record moves forward only: sent, delivered, read. A late or repeated webhook changes nothing.']]},
+{n:'User replies STOP',steps:[
+['phone>meta','User texts STOP','The person replies STOP (or unsubscribe, cancel, opt out).'],
+['meta>api','Signed webhook','Meta sends the message to your webhook; the api checks the signature.'],
+['api>sbi','Queued','The inbound message goes on the inbound queue.'],
+['sbi>worker','Worker reads the text','The worker matches STOP. START (or subscribe, opt in) works the other way.'],
+['worker>cosmos','Opted out','The contacts record is marked opted out. From now on the worker skips every send to this number.']]},
+{n:'Meta throttles',steps:[
+['api>sbo','A send is queued','A normal request reaches the outbound queue.'],
+['sbo>worker','Worker picks it up','The worker starts the send.'],
+['worker>meta','First try','The worker calls the Graph API.'],
+['meta>worker','429: too many requests','Meta asks the worker to slow down. The worker waits as long as Retry-After says, or about 0.5 s, then 1 s, then 2 s.'],
+['worker>meta','Retry','The next attempt goes through. If all 4 attempts fail, the message goes back to the queue and is tried again later, up to 10 times.'],
+['meta>phone','Delivered','The phone gets the message once, even though the worker tried more than once.']]},
+{n:'Permanent failure',steps:[
+['sbo>worker','Worker picks it up','A request for a number that is not on the test number\'s allowed list.'],
+['worker>meta','Sent to Meta','The worker calls the Graph API.'],
+['meta>worker','400: #131030','Meta refuses: recipient not in allowed list. Retrying can\'t fix this.'],
+['worker>dlq','Dead-lettered','The message goes straight to the dead-letter queue, with no retries, and the worker logs "message dead-lettered" with the reason.']]},
+{n:'Duplicate request',steps:[
+['caller>api','The same request again','Your caller retries with the same Idempotency-Key, for example after a timeout.'],
+['api>sbo','Dropped by the queue','Service Bus has seen that id within the last hour and discards it. The api still answers 202, and nothing is sent twice.']]}];
+
+const N={
+caller:{c:0,r:0,t:'Caller',s:'curl · scheduler'},
+api:{c:1,tall:1,t:'api',s:'Container App'},
+sbo:{c:2,r:0,t:'outbound',s:'queue'},
+sbi:{c:2,r:1,t:'inbound',s:'queue'},
+worker:{c:3,tall:1,t:'worker',s:'Container App'},
+meta:{c:4,tall:1,t:'Meta',s:'Graph API'},
+phone:{c:5,tall:1,t:'Phone',s:'WhatsApp',ph:1},
+kv:{c:1,r:2,t:'Key Vault',s:'secrets'},
+dlq:{c:2,r:2,t:'dead-letter',s:'queue'},
+cosmos:{c:3,r:2,t:'Cosmos DB',s:'2 containers'}};
+const IN=new Set(['phone>meta','meta>api','api>sbi','sbi>worker']);
+const svg=document.getElementById('map'),wrap=document.getElementById('figwrap'),fig=document.getElementById('fig');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let G=null,sc=0,st=0,playing=!reduce,anim=0,timer=0,tok=null;
+
+const geo=W=>{
+const H=480,px=14,cw=(W-px*2)/6,cx=c=>px+cw*(c+.5);
+const y=[150,278,394],ya=58,tw=Math.min(120,cw-34),sw=Math.min(128,cw-22);
+const b={};
+for(const k in N){const n=N[k];const x=cx(n.c);
+b[k]=n.tall?{x,w:tw,t:y[0]-46,b:y[1]+46}:{x,w:sw,t:y[n.r]-26,b:y[n.r]+26};
+b[k].l=x-b[k].w/2;b[k].r=x+b[k].w/2;b[k].cy=(b[k].t+b[k].b)/2}
+const E={
+'caller>api':[[b.caller.r,y[0]],[b.api.l,y[0]]],
+'api>sbo':[[b.api.r,y[0]],[b.sbo.l,y[0]]],
+'sbo>worker':[[b.sbo.r,y[0]],[b.worker.l,y[0]]],
+'worker>meta':[[b.worker.r,y[0]],[b.meta.l,y[0]]],
+'meta>phone':[[b.meta.r,y[0]],[b.phone.l,y[0]]],
+'phone>meta':[[b.phone.l,y[1]],[b.meta.r,y[1]]],
+'meta>api':[[b.meta.x,b.meta.t],[b.meta.x,ya],[b.api.x,ya],[b.api.x,b.api.t]],
+'api>sbi':[[b.api.r,y[1]],[b.sbi.l,y[1]]],
+'sbi>worker':[[b.sbi.r,y[1]],[b.worker.l,y[1]]],
+'worker>cosmos':[[b.worker.x,b.worker.b],[b.worker.x,b.cosmos.t]],
+'worker>dlq':[[b.worker.l+12,b.worker.b],[b.dlq.r-16,b.dlq.t]]};
+return {W,H,cw,cx,px,y,ya,b,E}};
+
+const pts=k=>{if(G.E[k])return G.E[k];const [a,z]=k.split('>');return G.E[z+'>'+a].slice().reverse()};
+const pl=p=>p.map(q=>q.join(',')).join(' ');
+
+const draw=()=>{
+const W=Math.max(fig.parentElement.clientWidth,880);fig.style.width=W+'px';G=geo(W);
+const {H,cw,cx,px,y,ya,b,E}=G;
+const zone=(c0,c1,fill,label)=>`<rect x="${px+cw*c0}" y="0" width="${cw*(c1-c0)}" height="${H}" style="fill:var(${fill})"/><text x="${px+cw*c0+12}" y="${H-14}" font-size="13" style="fill:var(--mute)">${label}</text>`;
+let h=`<defs>${['ink','in','hot'].map(m=>`<marker id="m-${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:var(--${m=='ink'?'ink':m})"/></marker>`).join('')}</defs>`;
+h+=zone(0,1,'--z1','Your side')+zone(1,4,'--z2','Azure · rg-daily-reps-dev')+zone(4,5,'--z3','Meta')+zone(5,6,'--z1','Your phone');
+h+=`<text x="${cx(0)}" y="${y[1]-6}" font-size="13" text-anchor="middle" style="fill:var(--in)">inbound lane</text><text x="${cx(0)}" y="${y[1]+12}" font-size="13" text-anchor="middle" style="fill:var(--mute)">replies, statuses</text>`;
+h+=`<text x="${(b.api.x+b.meta.x)/2}" y="${ya-12}" font-size="13" text-anchor="middle" style="fill:var(--in)">signed webhook · POST /webhooks/whatsapp</text>`;
+h+=`<line x1="${b.api.x}" y1="${b.kv.t}" x2="${b.api.x}" y2="${b.api.b}" stroke-dasharray="4 4" stroke-width="1.5" style="stroke:var(--mute)" marker-end="url(#m-ink)"/><text x="${b.api.x+8}" y="${(b.kv.t+b.api.b)/2+4}" font-size="12" style="fill:var(--mute)">secrets</text>`;
+h+=`<text x="${b.worker.x+8}" y="${(b.worker.b+b.cosmos.t)/2+4}" font-size="12" style="fill:var(--mute)">records</text>`;
+for(const k in E){const c=IN.has(k)?'in':'ink';h+=`<polyline id="e-${k}" points="${pl(E[k])}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--${c})" marker-end="url(#m-${c})"${k=='worker>dlq'?' stroke-dasharray="5 4"':''}/>`}
+for(const k in N){const n=N[k],q=b[k],rx=n.ph?16:8;
+h+=`<g id="n-${k}"><rect x="${q.l}" y="${q.t}" width="${q.w}" height="${q.b-q.t}" rx="${rx}" stroke-width="2" style="fill:var(--panel);stroke:var(--ink)"/>`;
+if(n.ph)h+=`<rect x="${q.x-14}" y="${q.t+8}" width="28" height="5" rx="2.5" style="fill:var(--ink)"/>`;
+const ty=n.tall?q.cy-2:q.cy-3;
+h+=`<text x="${q.x}" y="${ty}" text-anchor="middle" font-size="${n.tall?17:15}" font-weight="700">${n.t}</text><text x="${q.x}" y="${ty+17}" text-anchor="middle" font-size="12" style="fill:var(--mute)">${n.s}</text></g>`}
+h+=`<circle id="tok" r="9" stroke-width="3" style="fill:var(--hot);stroke:var(--panel)"/>`;
+svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h;tok=document.getElementById('tok');
+light();const p=pts(cur()[0]);place(p[p.length-1])};
+
+const cur=()=>S[sc].steps[st];
+const place=q=>{tok.setAttribute('cx',q[0]);tok.setAttribute('cy',q[1])};
+const light=()=>{
+svg.querySelectorAll('.hot').forEach(e=>{e.classList.remove('hot');e.removeAttribute('data-hot')});
+for(const e of svg.querySelectorAll('polyline')){const k=e.id.slice(2),c=IN.has(k)?'in':'ink';e.style.stroke=`var(--${c})`;e.setAttribute('stroke-width',2);e.setAttribute('marker-end',`url(#m-${c})`)}
+for(const r of svg.querySelectorAll('g[id^=n-] rect:first-child')){r.style.stroke='var(--ink)';r.setAttribute('stroke-width',2)}
+const k=cur()[0],[a,z]=k.split('>');
+const e=document.getElementById('e-'+k)||document.getElementById('e-'+z+'>'+a);
+if(e){e.style.stroke='var(--hot)';e.setAttribute('stroke-width',4);e.setAttribute('marker-end','url(#m-hot)')}
+for(const id of[a,z]){const r=svg.querySelector(`#n-${id} rect`);if(r){r.style.stroke='var(--hot)';r.setAttribute('stroke-width',3)}}};
+
+const along=(p,f)=>{const L=[];let T=0;for(let i=1;i<p.length;i++){const d=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);L.push(d);T+=d}
+let d=f*T;for(let i=0;i<L.length;i++){if(d<=L[i]){const t=L[i]?d/L[i]:0;return[p[i][0]+(p[i+1][0]-p[i][0])*t,p[i][1]+(p[i+1][1]-p[i][1])*t]}d-=L[i]}return p[p.length-1]};
+
+const follow=q=>{if(wrap.scrollWidth>wrap.clientWidth+4)wrap.scrollTo({left:q[0]-wrap.clientWidth/2,behavior:reduce?'auto':'smooth'})};
+
+const show=(i,move=true)=>{
+cancelAnimationFrame(anim);clearTimeout(timer);st=i;const s=cur(),n=S[sc].steps.length;
+document.getElementById('count').innerHTML=`${i+1} <small>of ${n}</small>`;
+document.getElementById('stitle').textContent=s[1];document.getElementById('stext').textContent=s[2];
+document.querySelectorAll('#steps li').forEach((li,j)=>li.classList.toggle('on',j==i));
+light();const p=pts(s[0]);follow(p[p.length-1]);
+const done=()=>{place(p[p.length-1]);if(playing)timer=setTimeout(()=>{if(st<n-1)show(st+1);else{playing=false;ppLabel()}},2600)};
+if(!move||reduce){done();return}
+const t0=performance.now(),dur=1100;
+const tick=t=>{const f=Math.min(1,(t-t0)/dur),e=f<.5?2*f*f:1-((-2*f+2)**2)/2;place(along(p,e));if(f<1)anim=requestAnimationFrame(tick);else done()};
+anim=requestAnimationFrame(tick)};
+
+const ppLabel=()=>{const b=document.getElementById('pp');b.textContent=playing?'Pause':(st==S[sc].steps.length-1?'Replay':'Play')};
+const pick=i=>{sc=i;
+document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',j==i));
+document.getElementById('steps').innerHTML=S[i].steps.map(s=>`<li><span><b>${s[1]}</b><br>${s[2]}</span></li>`).join('');
+document.querySelectorAll('#steps li').forEach((li,j)=>li.addEventListener('click',()=>{playing=false;ppLabel();show(j)}));
+const p=pts(S[i].steps[0][0]);st=0;if(tok)place(p[0]);show(0);ppLabel()};
+
+document.getElementById('tabs').innerHTML=S.map((s,i)=>`<button type="button" id="sc-${i}" aria-pressed="false">${s.n}</button>`).join('');
+document.querySelectorAll('#tabs button').forEach((b,i)=>b.addEventListener('click',()=>{playing=!reduce;pick(i)}));
+document.getElementById('prev').addEventListener('click',()=>{playing=false;ppLabel();if(st>0)show(st-1,false)});
+document.getElementById('next').addEventListener('click',()=>{playing=false;ppLabel();if(st<S[sc].steps.length-1)show(st+1)});
+document.getElementById('pp').addEventListener('click',()=>{
+if(playing){playing=false;cancelAnimationFrame(anim);clearTimeout(timer);light();const p=pts(cur()[0]);place(p[p.length-1])}
+else{playing=true;if(st==S[sc].steps.length-1){const p=pts(S[sc].steps[0][0]);place(p[0]);show(0)}else show(st+1)}
+ppLabel()});
+document.addEventListener('keydown',e=>{if(e.target.closest('button'))return;if(e.key=='ArrowRight')document.getElementById('next').click();if(e.key=='ArrowLeft')document.getElementById('prev').click()});
+
+const ro=new ResizeObserver(()=>{const w=fig.parentElement.clientWidth;if(!G||Math.max(w,880)!=G.W)draw()});
+ro.observe(wrap);
+draw();pick(0);
+}
+</script>
+</body>
+</html>

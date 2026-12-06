@@ -11,6 +11,8 @@ Meta   ──POST /webhooks/whatsapp ──► api ──► Service Bus "inboun
 - **worker** sends messages, retrying with backoff on throttling and 5xx errors. Permanent failures go to the dead-letter queue. It records delivery statuses (sent → delivered → read / failed) and handles `STOP`/`START` opt-outs.
 - Both run from one image, chosen by `ROLE=api|worker`. Locally, `ROLE=all` with in-memory queue and store needs no Azure resources.
 
+For an animated walkthrough of the architecture (sending, statuses, STOP, retries, dead-letter, duplicates), open [docs/architecture.html](docs/architecture.html) in a browser.
+
 ## 1. Meta setup (one time)
 
 Everything below is in your app's dashboard at [developers.facebook.com](https://developers.facebook.com) → **My Apps** → **daily-reps**. That is not the WhatsApp phone app and not WhatsApp Manager. The WhatsApp pages are under **Use cases** → WhatsApp → **Customize**.
@@ -200,6 +202,38 @@ To redeploy after a code change, run `azd deploy`. After a change in `infra/`, r
    ```
 3. To check that webhooks arrive, click **Test** on `messages` in Meta, then look at the logs: `az containerapp logs show -n <ca-api-name> -g rg-daily-reps-dev --follow`.
 
+### 3.5 Where to see the logs
+
+There are two apps: **api** (`ca-api-*`) receives requests and webhooks; **worker** (`ca-worker-*`) does the sending and processing. A message's journey shows up in both:
+
+| Log line | App | Meaning |
+|---|---|---|
+| `notification queued` | api | Your `/api/notifications` request was accepted |
+| `notification sent` | worker | Meta accepted the message |
+| `message dead-lettered` | worker | Meta rejected it permanently; `err` says why |
+| `webhook events enqueued` | api | A webhook from Meta arrived and passed the signature check |
+| `inbound message received` / status lines | worker | The webhook was processed |
+
+**Terminal (live):**
+```powershell
+az containerapp logs show -n <ca-api-name> -g rg-daily-reps-dev --follow --format text
+az containerapp logs show -n <ca-worker-name> -g rg-daily-reps-dev --follow --format text
+```
+Use `--tail 50` instead of `--follow` for the last 50 lines. `az containerapp list -g rg-daily-reps-dev -o table` lists the app names.
+
+**Azure Portal (live):** [portal.azure.com](https://portal.azure.com) → resource group `rg-daily-reps-dev` → open `ca-api-…` or `ca-worker-…` → **Monitoring → Log stream**.
+
+**Azure Portal (history and search):** in the same app, go to **Monitoring → Logs**, close the query picker, and run:
+```kusto
+ContainerAppConsoleLogs_CL
+| where TimeGenerated > ago(1h)
+| project TimeGenerated, ContainerAppName_s, Log_s
+| order by TimeGenerated desc
+```
+Logs reach this table after a delay of about 2–5 minutes. **Application Insights** (`appi-…`) → **Transaction search** or **Failures** shows requests and errors as traces.
+
+Phone numbers are masked in the logs (`1949*****13`), and secret headers and the webhook verify token are redacted.
+
 Meta has only **one** callback URL per app. While it points at Azure, your local tunnel gets no webhooks. To test locally again, set it back to the tunnel URL.
 
 What gets created (resource group `rg-<env>`):
@@ -214,7 +248,19 @@ What gets created (resource group `rg-<env>`):
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
 
-**Rotating a secret:** `az keyvault secret set --vault-name <KEY_VAULT_NAME> -n whatsapp-access-token --value ...`. The apps pick it up automatically within about 30 minutes, or right away when you restart the revision. Also update the azd env value; otherwise the next `azd provision` writes the old value back.
+**Rotating a secret** (for example a new access token, or a new verify token):
+1. Put the new value in `.env` and run `azd env set <KEY> <value>`. The `foreach` loop in 3.2 does this for all keys.
+2. Run `azd provision` to write it to Key Vault. (`azd deploy` alone doesn't touch secrets.)
+3. The apps cache Key Vault values for up to about 30 minutes. To use the new value right away, restart both apps:
+   ```powershell
+   foreach ($app in az containerapp list -g rg-daily-reps-dev --query "[].name" -o tsv) {
+     $rev = az containerapp show -n $app -g rg-daily-reps-dev --query properties.latestRevisionName -o tsv
+     az containerapp revision restart -n $app -g rg-daily-reps-dev --revision $rev
+   }
+   ```
+4. **Verify token only:** also paste the new value into Meta → Configure Webhooks → **Verify token** and click **Verify and save**. Meta only uses it for that handshake, so the existing subscription keeps working in the meantime.
+
+Your own `az login` account can't read Key Vault secrets, by design. Only the apps' managed identity can.
 
 **Local dev against Azure resources:** set `QUEUE_DRIVER=servicebus`, `STORE_DRIVER=cosmos` and the endpoints from `azd env get-values` in `.env`. Your `az login` identity was given access during provisioning. Run the api and worker separately with `ROLE=api` and `ROLE=worker`.
 
