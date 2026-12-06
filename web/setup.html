@@ -345,7 +345,14 @@
   $('forget').addEventListener('click', () => { sessionStorage.removeItem(KEY); flash(''); gate(); });
   $('new').addEventListener('click', () => edit(null));
   $('cancel').addEventListener('click', () => { flash(''); showList(); });
-  $('add-member').addEventListener('click', () => { draft.members.push(blankMember()); renderMembers(); });
+  $('add-member').addEventListener('click', () => {
+    draft.members.push(blankMember());
+    renderMembers();
+    // The new member lands at the bottom of the list, often below the screen: bring it into view.
+    const added = $('members').lastElementChild;
+    added.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    added.querySelector('input').focus({ preventScroll: true });
+  });
   $('delete').addEventListener('click', remove);
   $('editor').addEventListener('submit', save);
 
