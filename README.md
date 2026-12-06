@@ -266,7 +266,9 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ap
 
 ## 4. CI/CD (GitHub Actions)
 
-`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`.
+For an animated walkthrough of the pipeline (push to main, pull requests, failing tests, OIDC sign-in, provisioning, rollback), open [docs/cicd.html](docs/cicd.html) in a browser.
+
+`.github/workflows/ci.yml` runs typecheck, tests and build on every push and PR. On a push to `main`, once the secrets and variables below are set, it also runs `azd deploy` (code only) in the GitHub environment `production`.
 
 **How GitHub signs in to Azure:** GitHub gets a short-lived token from Azure for each run, through OIDC (a "federated credential"). No Azure password or key is stored in GitHub.
 
@@ -293,14 +295,16 @@ az role assignment create --assignee-object-id $SP --assignee-principal-type Ser
 az role assignment create --assignee-object-id $SP --assignee-principal-type ServicePrincipal --role Reader --scope /subscriptions/$SUB
 
 gh api -X PUT repos/$REPO/environments/production
-gh variable set AZURE_CLIENT_ID -R $REPO -b $APP
-gh variable set AZURE_TENANT_ID -R $REPO -b <tenant-id>
-gh variable set AZURE_SUBSCRIPTION_ID -R $REPO -b $SUB
+gh secret set AZURE_CLIENT_ID -R $REPO -b $APP
+gh secret set AZURE_TENANT_ID -R $REPO -b <tenant-id>
+gh secret set AZURE_SUBSCRIPTION_ID -R $REPO -b $SUB
 gh variable set AZURE_ENV_NAME -R $REPO -b daily-reps-dev
 gh variable set AZURE_LOCATION -R $REPO -b eastus2
 ```
 
-These variables are identifiers, not credentials. In a public repo they can show up in workflow logs; without the federated credential, which only accepts tokens from this repo's `production` environment, they grant nothing.
+**Secrets vs variables:** the client, tenant and subscription IDs aren't credentials; without the federated credential, which only accepts this repo's `production` environment, they grant nothing. They're still stored as **secrets** so that GitHub masks them as `***` in workflow logs, which anyone can read in a public repo. The environment name and region are plain **variables**, and `AZURE_ENV_NAME` also switches deploy on or off. You can see both under repo **Settings → Secrets and variables → Actions**.
+
+**One deploy at a time:** the deploy job uses a `concurrency` group, so two quick pushes queue up instead of updating the container apps at the same moment (which fails with `409 ContainerAppOperationInProgress`).
 
 ## Layout
 

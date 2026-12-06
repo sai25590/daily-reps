@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Reps CI/CD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap">
+<style>
+/* VOICE work: a technical explainer, companion to the Daily Reps architecture page
+   IDEA the same instrument-panel route map, now tracing a commit from your PC to a running revision
+   PICTURE the pipeline as one map: GitHub, Entra ID and Azure as zones, a token for the commit, red when a gate stops it
+   COLOUR aluminium ground, black ink for the CI path, steel blue for the path from your PC, orange pointer, red for a stop
+   TYPE Geist 700 for titles and figures, Geist 400 for text
+   LAYOUT title across the top, map full width, step panel beside the step list; phone: map scrolls sideways and follows the token */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#ececee);--mute:light-dark(#5b5f66,#a3a7ae);--panel:light-dark(#f6f6f7,#1d1f22);--edge:light-dark(#c9cbd0,#33363b);--z1:light-dark(#e1e3e6,#191b1e);--z2:light-dark(#dcdfe3,#1a1c20);--z3:light-dark(#e2dfe6,#201d24);--z4:light-dark(#d8dde4,#1b2129);--in:light-dark(#2a62c9,#79a8ff);--hot:#ff4f00;--bad:light-dark(#d1241a,#ff6b5e)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{color:var(--mute);font-size:17px;margin-top:12px}
+.top{margin-bottom:20px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.figwrap{overflow-x:auto;border-top:3px solid var(--ink);background:var(--panel);margin-top:16px}
+.fig{position:relative;height:480px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Geist,system-ui,sans-serif;fill:var(--ink)}
+.play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;margin-top:20px}
+.now{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:18px 20px;align-self:start}
+.count{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.count small{font-size:17px;color:var(--mute);font-weight:500}
+.now h3{margin:10px 0 6px;font-size:19px}
+.now.stop h3{color:var(--bad)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px;padding:9px 10px;border-radius:8px;cursor:pointer;color:var(--mute)}
+ol.steps li::before{content:counter(s);font-weight:700;font-variant-numeric:tabular-nums}
+ol.steps li.on{background:var(--panel);color:var(--ink);box-shadow:inset 3px 0 0 var(--hot)}
+ol.steps li.on.x{box-shadow:inset 3px 0 0 var(--bad)}
+ol.steps li b{color:var(--ink);font-weight:500}
+.note{font-size:14px;color:var(--mute);margin-top:10px}
+.alt{background:var(--panel)}
+.scroll{overflow-x:auto}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--edge);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:700}
+code{font-size:.9em;overflow-wrap:anywhere}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:16px;margin:4px 0 20px}
+.figs div{border-top:3px solid var(--ink);padding-top:8px}
+.figs b{display:block;font-size:clamp(28px,3.4vw,40px);line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.figs span{color:var(--mute);font-size:14px}
+.card{background:var(--bg);border:1px solid var(--edge);border-radius:10px;padding:18px 20px}
+.card h3{margin:0 0 8px;font-size:18px}
+.card ol,.card ul{margin:0;padding-left:20px}
+.card li{margin-bottom:4px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media(max-width:860px){.play,.cols,.trio{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--edge)}.stack td{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+<div class="wrap">
+<div class="top">
+<h1>Daily Reps CI/CD</h1>
+<p class="lede">A push to <code>main</code> is tested, then deployed to Azure in about two minutes, with no Azure password stored anywhere in GitHub. Infrastructure and secrets take a separate path, from your PC only.</p>
+</div>
+<div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
+</div>
+</header>
+<main>
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Pipeline map: your PC pushes to the GitHub repo, the build job tests, the deploy job gets a token from GitHub OIDC, exchanges it with Entra ID, then the registry builds the image and Container Apps run it. A separate path from your PC provisions infrastructure and Key Vault secrets."></svg></div></div>
+<div class="play">
+<div class="now" id="now" aria-live="polite">
+<div class="count" id="count">1 <small>of 10</small></div>
+<h3 id="stitle"></h3>
+<p id="stext" style="margin:0"></p>
+<div class="ctl">
+<button id="prev" aria-label="Previous step">Back</button>
+<button id="pp">Pause</button>
+<button id="next" aria-label="Next step">Next</button>
+</div>
+</div>
+<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: your commit. Red: a gate stopped it. Black lines: what GitHub Actions does. Blue lines: what only you do, from your PC. Two-headed lines: a request and its answer.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>The workflow, job by job</h2>
+<div class="figs">
+<div><b>~20 s</b><span>build job</span></div>
+<div><b>~2 min</b><span>deploy job</span></div>
+<div><b>0</b><span>Azure secrets in GitHub</span></div>
+<div><b>1 hour</b><span>life of the Azure token</span></div>
+</div>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Job</th><th>Runs when</th><th>Steps</th></tr></thead>
+<tbody>
+<tr><td>build</td><td>Every pull request (and each new push to it), every push to <code>main</code>, or by hand (<code>workflow_dispatch</code>)</td><td>Checkout, Node 24 with npm cache, <code>npm ci</code>, <code>npm run typecheck</code>, <code>npm test</code>, <code>npm run build</code>.</td></tr>
+<tr><td>deploy</td><td>Only after build passes, only on a push to <code>main</code>, and only when <code>AZURE_ENV_NAME</code> is set. Runs in the GitHub environment <code>production</code>, one deploy at a time.</td><td>Checkout. <code>azure/login</code> with OIDC. Install <code>azd</code>. Create a throwaway azd environment, then look up the resource group and registry. <code>azd deploy</code>: build the image in the registry and roll out new revisions of api and worker.</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Timings are from the first successful runs. File: <code>.github/workflows/ci.yml</code>.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap cols">
+<div>
+<h2>Who is allowed to do what</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Who</th><th>Can</th><th>Because</th></tr></thead>
+<tbody>
+<tr><td>Workflow</td><td>Read the code, ask GitHub for an OIDC token</td><td><code>permissions: contents: read, id-token: write</code></td></tr>
+<tr><td>Deploy job</td><td>Sign in to Azure as <code>daily-reps-github</code></td><td>Federated credential accepts only this repo's <code>production</code> environment</td></tr>
+<tr><td><code>daily-reps-github</code></td><td>Change resources in <code>rg-daily-reps-dev</code>; read the subscription</td><td>Contributor on the resource group, Reader on the subscription</td></tr>
+<tr><td>You</td><td>Provision, change secrets, change the pipeline's access</td><td>Owner of the subscription, signed in with <code>az login</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div>
+<h2>What lives where</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Place</th><th>Holds</th><th>Secret?</th></tr></thead>
+<tbody>
+<tr><td>GitHub secrets</td><td>Client, tenant and subscription IDs</td><td>Not credentials, but kept as secrets so the public logs show <code>***</code></td></tr>
+<tr><td>GitHub variables</td><td>Environment name, region</td><td>No</td></tr>
+<tr><td>Key Vault</td><td>Access token, app secret, verify token, API key</td><td>Yes. Written by <code>azd provision</code> from your PC</td></tr>
+<tr><td><code>.env</code>, <code>.azure/</code></td><td>The same values, for local runs and for azd</td><td>Yes. Git-ignored, on your PC only</td></tr>
+<tr><td>Container Registry</td><td>The built images</td><td>No secrets baked in</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Everyday moves</h2>
+<div class="trio">
+<div class="card"><h3>Ship a code change</h3><ol><li>Work on a branch, open a pull request.</li><li>The build job checks it.</li><li>Merge to <code>main</code>: it deploys by itself.</li></ol></div>
+<div class="card"><h3>Change infrastructure or a secret</h3><ol><li>Edit <code>infra/</code>, or update <code>.env</code> and <code>azd env set</code>.</li><li>Run <code>azd provision</code> from your PC.</li><li>For secrets, restart the revisions or wait up to about 30 minutes.</li></ol></div>
+<div class="card"><h3>Undo a bad deploy</h3><ol><li><code>git revert</code> the commit and push to <code>main</code>.</li><li>The pipeline ships the previous code as a new revision.</li><li>In a hurry: check out the last good commit and run <code>azd deploy</code> from your PC.</li></ol></div>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+{
+const S=[
+{n:'Push to main',steps:[
+['dev>repo','You push to main','git push, or merging a pull request, puts a new commit on main.'],
+['repo>build','Build job','GitHub Actions starts the workflow: npm ci, typecheck, tests and build on Node 24.'],
+['build>deploy','Deploy job starts','Build passed, this is a push to main and AZURE_ENV_NAME is set, so deploy starts in the production environment. If another deploy is still running, this one waits for it.'],
+['deploy>oidc','Ask GitHub for an identity token','The job is allowed to (id-token: write), so it requests an OIDC token from GitHub.'],
+['oidc>deploy','GitHub signs a token','A short-lived JWT says who is asking: repo:owner@id/daily-reps@id:environment:production.'],
+['deploy>entra','Trade it with Entra ID','azure/login sends the JWT to Entra ID. The federated credential on daily-reps-github checks issuer, subject and audience.'],
+['entra>deploy','Azure access token','Entra ID returns an access token, valid for about an hour. Nothing was stored in GitHub to get it.'],
+['deploy>acr','Build the image in Azure','The job looks up the resource group and registry, then azd deploy uploads the source and the registry builds the Docker image.'],
+['acr>apps','New revisions','azd points api and worker at the new image. Each gets a new revision.'],
+['@apps','Traffic moves over','Once the new revision passes its health checks, it gets 100% of traffic and the old one is switched off. No downtime.']]},
+{n:'Pull request',steps:[
+['dev>repo','Push a branch, open a PR','Work that isn\'t ready to ship goes on a branch.'],
+['repo>build','Build job checks it','Typecheck, tests and build run, and the result shows as a check on the pull request.'],
+['@deploy','Deploy is skipped','Only pushes to main deploy. Merge the pull request when it\'s green, and the Push to main path takes over.']]},
+{n:'Tests fail',steps:[
+['dev>repo','A push to main','A change with a bug is pushed.'],
+['repo>build','Build job runs','The tests run against the change.'],
+['@build','Build is red: nothing ships','A failing typecheck or test stops the run. Deploy needs build, so it never starts, and Azure keeps running the last good version.',1]]},
+{n:'Identity rejected',steps:[
+['build>deploy','Deploy job starts','Everything looks normal so far.'],
+['deploy>oidc','Ask for a token','The job requests its OIDC token.'],
+['oidc>deploy','Token issued','GitHub signs it, with the repo and environment in the subject.'],
+['deploy>entra','Entra ID checks it','The subject doesn\'t match the federated credential: a fork, another environment, a renamed repo, or a name-only subject.'],
+['entra>deploy','AADSTS700213: refused','No access token, so the job stops before touching Azure. This is what the first run hit, until the credential\'s subject included the owner and repo IDs.',1]]},
+{n:'Infra or secret change',steps:[
+['dev>kv','azd provision from your PC','Bicep goes to Azure Resource Manager, which updates the resources and writes the secrets from your azd environment to Key Vault. GitHub is never involved.'],
+['kv>apps','Apps pick up the secrets','The apps read secrets by reference and cache them for up to about 30 minutes. Restart the revisions to use new values right away.']]},
+{n:'Roll back',steps:[
+['dev>repo','git revert, then push','The revert is a new commit on main that restores the previous code.'],
+['repo>build','Build job','The restored code is tested like any other change.'],
+['build>deploy','Deploy job','It signs in through OIDC exactly as in Push to main.'],
+['deploy>acr','Image rebuilt','The registry builds the previous code into a new image.'],
+['acr>apps','Fixed revision live','The apps move to it once it is healthy. In a hurry, check out the last good commit and run azd deploy from your PC instead.']]}];
+
+const N={
+dev:{c:0,tall:[0,2],t:'Your PC',s:'git · azd'},
+repo:{c:1,r:0,t:'GitHub repo',s:'main branch'},
+build:{c:2,r:0,t:'build job',s:'typecheck · test'},
+oidc:{c:2,r:1,t:'GitHub OIDC',s:'token issuer'},
+deploy:{c:3,tall:[0,1],t:'deploy job',s:'env: production'},
+entra:{c:4,r:1,t:'Entra ID',s:'federated credential'},
+acr:{c:5,r:0,t:'Registry',s:'remote build'},
+apps:{c:5,r:1,t:'Container Apps',s:'api · worker'},
+kv:{c:5,r:2,t:'Key Vault',s:'secrets'}};
+const BLUE=new Set(['dev>kv','kv>apps']),BOTH=new Set(['deploy>oidc','deploy>entra']);
+const svg=document.getElementById('map'),wrap=document.getElementById('figwrap'),fig=document.getElementById('fig');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let G=null,sc=0,st=0,playing=!reduce,anim=0,timer=0,tok=null;
+
+const geo=W=>{
+const H=480,px=14,cw=(W-px*2)/6,cx=c=>px+cw*(c+.5);
+const y=[150,278,394],tw=Math.min(120,cw-34),sw=Math.min(128,cw-22);
+const b={};
+for(const k in N){const n=N[k],x=cx(n.c);
+b[k]=n.tall?{x,w:tw,t:y[n.tall[0]]-46,b:y[n.tall[1]]+46}:{x,w:sw,t:y[n.r]-26,b:y[n.r]+26};
+b[k].l=x-b[k].w/2;b[k].r=x+b[k].w/2;b[k].cy=(b[k].t+b[k].b)/2}
+const E={
+'dev>repo':[[b.dev.r,y[0]],[b.repo.l,y[0]]],
+'repo>build':[[b.repo.r,y[0]],[b.build.l,y[0]]],
+'build>deploy':[[b.build.r,y[0]],[b.deploy.l,y[0]]],
+'deploy>oidc':[[b.deploy.l,y[1]],[b.oidc.r,y[1]]],
+'deploy>entra':[[b.deploy.r,y[1]],[b.entra.l,y[1]]],
+'deploy>acr':[[b.deploy.r,y[0]],[b.acr.l,y[0]]],
+'acr>apps':[[b.acr.x,b.acr.b],[b.apps.x,b.apps.t]],
+'dev>kv':[[b.dev.r,y[2]],[b.kv.l,y[2]]],
+'kv>apps':[[b.kv.x,b.kv.t],[b.apps.x,b.apps.b]]};
+return {W,H,cw,cx,px,y,b,E}};
+
+const pts=k=>{if(k[0]=='@'){const q=G.b[k.slice(1)];return[[q.x,q.t-12]]}
+if(G.E[k])return G.E[k];const [a,z]=k.split('>');return G.E[z+'>'+a].slice().reverse()};
+const pl=p=>p.map(q=>q.join(',')).join(' ');
+const col=k=>BLUE.has(k)?'in':'ink';
+
+const draw=()=>{
+const W=Math.max(fig.parentElement.clientWidth,880);fig.style.width=W+'px';G=geo(W);
+const {H,cw,cx,px,y,b,E}=G;
+const zone=(c0,c1,fill,label)=>`<rect x="${px+cw*c0}" y="0" width="${cw*(c1-c0)}" height="${H}" style="fill:var(${fill})"/><text x="${px+cw*c0+12}" y="${H-14}" font-size="13" style="fill:var(--mute)">${label}</text>`;
+let h=`<defs>${['ink','in','hot','bad'].map(m=>`<marker id="m-${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:var(--${m})"/></marker>`).join('')}</defs>`;
+h+=zone(0,1,'--z1','Your PC')+zone(1,4,'--z2','GitHub')+zone(4,5,'--z3','Microsoft Entra ID')+zone(5,6,'--z4','Azure');
+h+=`<text x="${(b.deploy.r+b.acr.l)/2}" y="${y[0]-12}" font-size="13" text-anchor="middle">azd deploy</text>`;
+h+=`<text x="${(b.dev.r+b.kv.l)/2}" y="${y[2]-12}" font-size="13" text-anchor="middle" style="fill:var(--in)">azd provision · infrastructure and secrets, from your PC only</text>`;
+h+=`<text x="${b.acr.x-8}" y="${(b.acr.b+b.apps.t)/2+4}" font-size="12" text-anchor="end" style="fill:var(--mute)">image</text>`;
+h+=`<text x="${b.kv.x-8}" y="${(b.apps.b+b.kv.t)/2+4}" font-size="12" text-anchor="end" style="fill:var(--mute)">secrets</text>`;
+h+=`<text x="${(b.oidc.r+b.deploy.l)/2}" y="${y[1]-10}" font-size="12" text-anchor="middle" style="fill:var(--mute)">JWT</text><text x="${(b.deploy.r+b.entra.l)/2}" y="${y[1]-10}" font-size="12" text-anchor="middle" style="fill:var(--mute)">token</text>`;
+for(const k in E){const c=col(k);h+=`<polyline id="e-${k}" points="${pl(E[k])}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--${c})" marker-end="url(#m-${c})"${BOTH.has(k)?` marker-start="url(#m-${c})"`:''}/>`}
+for(const k in N){const n=N[k],q=b[k];
+h+=`<g id="n-${k}"><rect x="${q.l}" y="${q.t}" width="${q.w}" height="${q.b-q.t}" rx="8" stroke-width="2" style="fill:var(--panel);stroke:var(--ink)"/>`;
+const ty=n.tall?q.cy-2:q.cy-3;
+h+=`<text x="${q.x}" y="${ty}" text-anchor="middle" font-size="${n.tall?17:15}" font-weight="700">${n.t}</text><text x="${q.x}" y="${ty+17}" text-anchor="middle" font-size="12" style="fill:var(--mute)">${n.s}</text></g>`}
+h+=`<circle id="tok" r="9" stroke-width="3" style="fill:var(--hot);stroke:var(--panel)"/>`;
+svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h;tok=document.getElementById('tok');
+light();const p=pts(cur()[0]);place(p[p.length-1])};
+
+const cur=()=>S[sc].steps[st];
+const place=q=>{tok.setAttribute('cx',q[0]);tok.setAttribute('cy',q[1])};
+const light=()=>{
+for(const e of svg.querySelectorAll('polyline')){const k=e.id.slice(2),c=col(k);e.style.stroke=`var(--${c})`;e.setAttribute('stroke-width',2);e.setAttribute('marker-end',`url(#m-${c})`);if(BOTH.has(k))e.setAttribute('marker-start',`url(#m-${c})`)}
+for(const r of svg.querySelectorAll('g[id^=n-] rect')){r.style.stroke='var(--ink)';r.setAttribute('stroke-width',2);r.removeAttribute('stroke-dasharray')}
+const s=cur(),k=s[0],c=s[3]?'bad':'hot';
+tok.style.fill=`var(--${c})`;
+document.getElementById('now').classList.toggle('stop',!!s[3]);
+if(k[0]=='@'){const r=svg.querySelector(`#n-${k.slice(1)} rect`);r.style.stroke=`var(--${c})`;r.setAttribute('stroke-width',3);if(!s[3]&&k=='@deploy')r.setAttribute('stroke-dasharray','6 5');return}
+const [a,z]=k.split('>');
+const e=document.getElementById('e-'+k)||document.getElementById('e-'+z+'>'+a);
+if(e){e.style.stroke=`var(--${c})`;e.setAttribute('stroke-width',4);e.setAttribute('marker-end',`url(#m-${c})`);if(BOTH.has(e.id.slice(2)))e.setAttribute('marker-start',`url(#m-${c})`)}
+for(const id of[a,z]){const r=svg.querySelector(`#n-${id} rect`);if(r){r.style.stroke=`var(--${c})`;r.setAttribute('stroke-width',3)}}};
+
+const along=(p,f)=>{const L=[];let T=0;for(let i=1;i<p.length;i++){const d=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);L.push(d);T+=d}
+let d=f*T;for(let i=0;i<L.length;i++){if(d<=L[i]){const t=L[i]?d/L[i]:0;return[p[i][0]+(p[i+1][0]-p[i][0])*t,p[i][1]+(p[i+1][1]-p[i][1])*t]}d-=L[i]}return p[p.length-1]};
+const follow=q=>{if(wrap.scrollWidth>wrap.clientWidth+4)wrap.scrollTo({left:q[0]-wrap.clientWidth/2,behavior:reduce?'auto':'smooth'})};
+
+const show=(i,move=true)=>{
+cancelAnimationFrame(anim);clearTimeout(timer);st=i;const s=cur(),n=S[sc].steps.length;
+document.getElementById('count').innerHTML=`${i+1} <small>of ${n}</small>`;
+document.getElementById('stitle').textContent=s[1];document.getElementById('stext').textContent=s[2];
+document.querySelectorAll('#steps li').forEach((li,j)=>{li.classList.toggle('on',j==i);li.classList.toggle('x',!!S[sc].steps[j][3])});
+light();const p=pts(s[0]);follow(p[p.length-1]);
+const done=()=>{place(p[p.length-1]);if(playing)timer=setTimeout(()=>{if(st<n-1)show(st+1);else{playing=false;ppLabel()}},2600)};
+if(!move||reduce||p.length<2){done();return}
+const t0=performance.now(),dur=1100;
+const tick=t=>{const f=Math.min(1,(t-t0)/dur),e=f<.5?2*f*f:1-((-2*f+2)**2)/2;place(along(p,e));if(f<1)anim=requestAnimationFrame(tick);else done()};
+anim=requestAnimationFrame(tick)};
+
+const ppLabel=()=>{const b=document.getElementById('pp');b.textContent=playing?'Pause':(st==S[sc].steps.length-1?'Replay':'Play')};
+const pick=i=>{sc=i;
+document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',j==i));
+document.getElementById('steps').innerHTML=S[i].steps.map(s=>`<li><span><b>${s[1]}</b><br>${s[2]}</span></li>`).join('');
+document.querySelectorAll('#steps li').forEach((li,j)=>li.addEventListener('click',()=>{playing=false;ppLabel();show(j)}));
+st=0;const p=pts(S[i].steps[0][0]);if(tok)place(p[0]);show(0);ppLabel()};
+
+document.getElementById('tabs').innerHTML=S.map((s,i)=>`<button type="button" id="sc-${i}" aria-pressed="false">${s.n}</button>`).join('');
+document.querySelectorAll('#tabs button').forEach((b,i)=>b.addEventListener('click',()=>{playing=!reduce;pick(i)}));
+document.getElementById('prev').addEventListener('click',()=>{playing=false;ppLabel();if(st>0)show(st-1,false)});
+document.getElementById('next').addEventListener('click',()=>{playing=false;ppLabel();if(st<S[sc].steps.length-1)show(st+1)});
+document.getElementById('pp').addEventListener('click',()=>{
+if(playing){playing=false;cancelAnimationFrame(anim);clearTimeout(timer);const p=pts(cur()[0]);place(p[p.length-1])}
+else{playing=true;if(st==S[sc].steps.length-1){const p=pts(S[sc].steps[0][0]);place(p[0]);show(0)}else show(st+1)}
+ppLabel()});
+document.addEventListener('keydown',e=>{if(e.target.closest('button'))return;if(e.key=='ArrowRight')document.getElementById('next').click();if(e.key=='ArrowLeft')document.getElementById('prev').click()});
+
+const ro=new ResizeObserver(()=>{const w=fig.parentElement.clientWidth;if(!G||Math.max(w,880)!=G.W)draw()});
+ro.observe(wrap);
+draw();pick(0);
+}
+</script>
+</body>
+</html>
