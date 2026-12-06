@@ -272,18 +272,22 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ap
 
 **What it can do:** the app registration `daily-reps-github` has:
 - **Contributor** on `rg-daily-reps-dev` only, so it can build the image and update the container apps;
-- **Reader** on the subscription, so `azd env refresh` can read the deployment outputs.
+- **Reader** on the subscription, so `azd` can find the environment's resources.
 
-**Infrastructure and secrets stay out of CI:** changes to `infra/` and to secrets are still a deliberate `azd provision` from your machine, so the WhatsApp secrets never live in GitHub. That's also why this setup doesn't use `azd pipeline config`: it can copy the deployment parameters, secrets included, into GitHub.
+**Infrastructure and secrets stay out of CI:** changes to `infra/` and to secrets are still a deliberate `azd provision` from your machine, so the WhatsApp secrets never live in GitHub. That's why:
+- this setup doesn't use `azd pipeline config`, which can copy the deployment parameters, secrets included, into GitHub;
+- the workflow doesn't run `azd env refresh`, which demands every parameter. It looks up the resource group and registry instead, which is all `azd deploy` needs.
 
 Setup (once; run in Git Bash, which needs `MSYS_NO_PATHCONV=1` so `/subscriptions/...` isn't treated as a file path):
 
 ```bash
 export MSYS_NO_PATHCONV=1
 SUB=<subscription-id>; REPO=<owner>/daily-reps
+# GitHub's OIDC subject includes the owner and repo IDs, e.g. repo:owner@123/daily-reps@456:environment:production
+SUBJ="repo:$(gh api repos/$REPO --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'):environment:production"
 APP=$(az ad app create --display-name daily-reps-github --query appId -o tsv)
 az ad sp create --id $APP
-az ad app federated-credential create --id $APP --parameters "{\"name\":\"github-production\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:environment:production\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+az ad app federated-credential create --id $APP --parameters "{\"name\":\"github-production\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$SUBJ\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
 SP=$(az ad sp show --id $APP --query id -o tsv)
 az role assignment create --assignee-object-id $SP --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/$SUB/resourceGroups/rg-daily-reps-dev
 az role assignment create --assignee-object-id $SP --assignee-principal-type ServicePrincipal --role Reader --scope /subscriptions/$SUB
