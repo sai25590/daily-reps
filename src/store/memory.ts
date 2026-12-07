@@ -1,3 +1,5 @@
+import type { Pact, StoredPact } from '../pact/model';
+import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
@@ -6,6 +8,9 @@ export class MemoryStore implements Store {
   readonly messages = new Map<string, MessageRecord>();
   readonly contacts = new Map<string, ContactRecord>();
   readonly work: Record<Box, Map<string, WorkItem>> = { inbox: new Map(), outbox: new Map() };
+  readonly pacts = new Map<string, StoredPact>();
+  readonly plans = new Map<string, StoredWeekPlan>();
+  private versions = 0;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -46,6 +51,50 @@ export class MemoryStore implements Store {
 
   async getWork(box: Box, id: string) {
     return this.work[box].get(id);
+  }
+
+  async listPacts(): Promise<StoredPact[]> {
+    return [...this.pacts.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async getPact(id: string) {
+    return this.pacts.get(id);
+  }
+
+  async createPact(pact: Pact): Promise<boolean> {
+    if (this.pacts.has(pact.id)) return false;
+    this.pacts.set(pact.id, { ...pact, version: String(++this.versions) });
+    return true;
+  }
+
+  async replacePact(pact: Pact, version: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const cur = this.pacts.get(pact.id);
+    if (!cur) return 'missing';
+    if (cur.version !== version) return 'conflict';
+    this.pacts.set(pact.id, { ...pact, version: String(++this.versions) });
+    return 'ok';
+  }
+
+  async deletePact(id: string): Promise<boolean> {
+    return this.pacts.delete(id);
+  }
+
+  async getPlan(id: string) {
+    return this.plans.get(id);
+  }
+
+  async createPlan(plan: WeekPlan): Promise<boolean> {
+    if (this.plans.has(plan.id)) return false;
+    this.plans.set(plan.id, { ...plan, version: String(++this.versions) });
+    return true;
+  }
+
+  async replacePlan(plan: WeekPlan, version: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const cur = this.plans.get(plan.id);
+    if (!cur) return 'missing';
+    if (cur.version !== version) return 'conflict';
+    this.plans.set(plan.id, { ...plan, version: String(++this.versions) });
+    return 'ok';
   }
 
   async recordSent(r: Parameters<Store['recordSent']>[0]): Promise<void> {

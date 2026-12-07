@@ -1,9 +1,13 @@
 import './telemetry'; // keep first
-import { DefaultAzureCredential } from '@azure/identity';
+import { betaRefusalFallbackMiddleware } from '@anthropic-ai/sdk';
+import { AnthropicFoundry } from '@anthropic-ai/foundry-sdk';
+import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
 import { loadConfig } from './config';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
+import { ClaudePlanner, unconfiguredPlanner, type Planner } from './plan/planner';
+import { PlanService } from './plan/service';
 import { MemoryStore } from './store/memory';
 import type { Store } from './store/types';
 import { WhatsAppClient } from './whatsapp/client';
@@ -27,9 +31,11 @@ async function main() {
   });
   const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger }), logger);
 
-  const app = buildServer({ config, runner, logger });
+  const plans = new PlanService(store, createPlanner(config), logger);
+
+  const app = buildServer({ config, runner, store, plans, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
-  logger.info({ store: config.STORE_DRIVER }, 'started');
+  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off' }, 'started');
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down');
@@ -43,6 +49,19 @@ async function main() {
   };
   process.once('SIGTERM', () => void shutdown('SIGTERM'));
   process.once('SIGINT', () => void shutdown('SIGINT'));
+}
+
+function createPlanner(config: ReturnType<typeof loadConfig>): Planner {
+  if (!config.ANTHROPIC_FOUNDRY_RESOURCE) return unconfiguredPlanner;
+  const client = new AnthropicFoundry({
+    resource: config.ANTHROPIC_FOUNDRY_RESOURCE,
+    ...(config.ANTHROPIC_FOUNDRY_API_KEY
+      ? { apiKey: config.ANTHROPIC_FOUNDRY_API_KEY }
+      : { azureADTokenProvider: getBearerTokenProvider(new DefaultAzureCredential(), 'https://ai.azure.com/.default') }),
+    // Foundry has no server-side fallback; this retries a declined request on a second deployment, if there is one.
+    ...(config.CLAUDE_FALLBACK_MODEL ? { middleware: [betaRefusalFallbackMiddleware([{ model: config.CLAUDE_FALLBACK_MODEL }])] } : {}),
+  });
+  return new ClaudePlanner(client, config.CLAUDE_MODEL);
 }
 
 main().catch((err) => {

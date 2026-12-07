@@ -12,6 +12,7 @@ ENV NODE_ENV=production PORT=8080
 WORKDIR /app
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
+COPY --chown=node:node web ./web
 COPY --chown=node:node package.json ./
 USER node
 EXPOSE 8080

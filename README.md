@@ -52,8 +52,12 @@ npm install
 | `WHATSAPP_ACCESS_TOKEN` | Meta → API Setup (temporary) or a system user (permanent) | **Meta** authenticates *this server* with it on every send |
 | `WHATSAPP_APP_SECRET` | Meta → App settings → Basic | The server checks that incoming webhooks really come from Meta |
 | `WHATSAPP_VERIFY_TOKEN` | **You make it up** (random string) | Meta sends it once, when you register the webhook URL, to prove the URL is yours. Paste the same value into Meta's **Verify token** field |
-| `API_KEY` | **You make it up** (random, 16+ chars) | Protects *your own* endpoints: `/api/notifications`, and `/internal/tick`, which the scheduled job calls in Azure. The server compares the `x-api-key` header with this value. Meta never sees it |
-| `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses and opt-outs are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
+| `API_KEY` | **You make it up** (random, 16+ chars) | Protects *your own* endpoints: `/api/notifications`, the pact setup page's `/api/pacts` (you type the key into the page), and `/internal/tick`, which the scheduled job calls in Azure. The server compares the `x-api-key` header with this value. Meta never sees it |
+| `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses, opt-outs, pacts and week plans are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
+| `ANTHROPIC_FOUNDRY_RESOURCE` | Optional. Your Foundry resource's **name** (section 3.6) | Turns on Claude, which writes each week's workouts. Empty: the page says Claude isn't set up and you write weeks by hand |
+| `ANTHROPIC_FOUNDRY_API_KEY` | Optional. Foundry resource → **Keys and Endpoint** | How the server signs in to Foundry locally. Empty: it uses your `az login` identity instead. A secret: never paste it anywhere |
+| `CLAUDE_MODEL` | Leave it as `claude-opus-5-5` unless you named the Foundry deployment differently | Which Claude deployment writes the plans |
+| `CLAUDE_FALLBACK_MODEL` | Optional, a second deployment's name | If `CLAUDE_MODEL` declines a request, the same request is retried on this one. Leave it out unless you deployed a second model |
 
 Generate the two made-up values with:
 
@@ -146,7 +150,46 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/internal/tick -Headers
 # → inbox / outbox counts: done, pending, failed
 ```
 
-### 2.4 Tests
+### 2.4 Set up a pact (the setup page)
+
+A *pact* is a group of 2 to 8 people who do the same workouts every day and agree on a stake for each missed day. The pact says which days are required; **what to do each day is written fresh every week by Claude** (Opus), and you can edit it. The setup page creates and edits pacts. **Saving a pact sends nobody a message yet**: morning cards and check-ins come in a later step (see [docs/roadmap.html](docs/roadmap.html)).
+
+1. With the server running (2.2), open <http://localhost:8080/setup>.
+2. Paste your `API_KEY` from `.env`. The page keeps it in that browser tab only (sessionStorage) and sends it as the `x-api-key` header. Closing the tab forgets it; **Forget key** does it right away.
+3. **New pact**, then fill in:
+   - **Members**: name; phone with country code, digits only (the same format as `to` in 2.2); time zone (start typing, e.g. `Asia/Kolkata`); when their morning card should arrive; the charity their *partner* donates to when this member misses a day; and the stake per missed day.
+   - **The week**: for each day, *workout*, *light* or *challenge* (required, a miss costs the stake) or *optional* (never costs anything). At least one day must be required.
+   - **Training brief for Claude**: minutes per day, and what Claude should know: equipment, space, injuries, goals. It's shared by the whole pact.
+4. **Save pact**. Mistakes are shown under the field they belong to.
+5. Back in the list, **Workouts** shows this week and next week:
+   - **Generate with Claude** writes the week (up to a minute). **Regenerate** replaces it, after asking, because your edits to that week are lost.
+   - Change any title, minutes, exercise or note, add or remove exercises, then **Save this week**. The week is then marked *edited by hand*.
+   - Without Claude set up (3.6), **Write it by hand** starts an empty week.
+
+**Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. Claude is shown the last 3 weeks and told to vary from them. A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
+
+Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
+
+With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts` and `plans`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
+
+The page only calls the JSON endpoints below, so you can also script them. All need `x-api-key`:
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/pacts` | `{ "pacts": [...] }` |
+| `POST /api/pacts` | Create. Body: `{ name, members: [...], week: { mon: { slot }, … sun }, training: { minutes, notes } }`. Answers `201` with the pact, including its `id` (made from the name) and `version` |
+| `GET /api/pacts/:id` | One pact, or `404` |
+| `PUT /api/pacts/:id` | Replace. Same body plus the `version` you loaded. `409` if someone saved in between |
+| `DELETE /api/pacts/:id` | `204` |
+| `GET /api/pacts/:id/plans` | `{ planner: { configured, model }, current, next, plans: { "<monday>": plan or null } }`. `current` and `next` are the Mondays of this and next week |
+| `POST /api/pacts/:id/plans/:monday/generate` | Claude writes that week. Body `{ "version": "..." }` when replacing an existing plan (else `409`). `503` if Claude isn't set up, `502` if it failed |
+| `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail }], notes }, … sun }, version }` (`version` only when the week exists). `409` if it changed in between |
+
+Only this week and next week can be generated or saved (`400` otherwise).
+
+Invalid input gets `400` with `issues: [{ path, message }]`, where `path` is like `members.0.phone`. A phone already in another pact gets `409` with the same shape.
+
+### 2.5 Tests
 
 ```bash
 npm test          # unit + route tests
@@ -240,6 +283,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `inbound message received` / `delivery status` | app | The webhook was processed |
 | `tick` | app | A sweep ran; `result` has the counts per box |
 | `tick done` / `tick failed` | job | The job's call to `/internal/tick` |
+| `week planned` / `week plan failed; the next tick retries` | app | Claude wrote (or couldn't write) a pact's week. See 3.6 |
 
 **Terminal (live):**
 ```powershell
@@ -272,7 +316,7 @@ What gets created (resource group `rg-<env>`):
 | Container Apps Job `job-tick-*` | The scheduled job: every 15 minutes (UTC) it runs the app image with `node dist/tick.js`, which calls `POST /internal/tick` and exits. Billed only for the seconds it runs |
 | User-assigned managed identity | Used by the app and the job for ACR, Key Vault and Cosmos. No connection strings or keys anywhere |
 | Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
-| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time) |
+| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
 
@@ -291,6 +335,16 @@ What gets created (resource group `rg-<env>`):
 Your own `az login` account can't read Key Vault secrets, by design. Only the managed identity can.
 
 **Local dev against Azure resources:** set `STORE_DRIVER=cosmos` and `COSMOS_ENDPOINT` (from `azd env get-values`) in `.env`. Your `az login` identity was given access during provisioning. Careful: the local server then shares the inbox and outbox with Azure, so either one may pick up the other's pending items.
+
+### 3.6 Connect Claude (Microsoft Foundry)
+
+Optional, and billed separately: Claude on Foundry is paid per use through Azure Marketplace at Anthropic's prices (Opus 5.5: $4 per million input tokens, $20 per million output). One week's plan is a few thousand tokens each way, so roughly 10 to 20 cents per pact per week. Until this is done, everything else works and weeks are written by hand.
+
+1. In the Azure portal, create a **Microsoft Foundry** resource (any region that offers Claude), then from its model catalog deploy **Claude Opus 5.5**. Keep the deployment name `claude-opus-5-5`, or set `CLAUDE_MODEL` to the name you chose.
+2. **Locally:** in `.env`, set `ANTHROPIC_FOUNDRY_RESOURCE` to the resource **name** (from `https://<name>.services.ai.azure.com`), and either `ANTHROPIC_FOUNDRY_API_KEY` from **Keys and Endpoint**, or leave the key empty to use your `az login` identity (which needs a role on the resource, as in step 3). Restart `npm run dev`; the `started` log line shows `planner: claude-opus-5-5`.
+3. **In Azure:** no key. The app signs in with its managed identity (`id-*`), which needs a data role on the Foundry resource that allows calling models. Then `azd env set ANTHROPIC_FOUNDRY_RESOURCE <name>` and `azd provision`, which sets the app's `ANTHROPIC_FOUNDRY_RESOURCE` and `CLAUDE_MODEL`.
+
+The app logs `week planned` (with the model and how long it took) for each week written, and `week plan failed; the next tick retries` when Claude can't be reached.
 
 ## 4. CI/CD (GitHub Actions)
 
@@ -343,11 +397,16 @@ src/
   main.ts               entry: wires the store, runner and HTTP server
   tick.ts               entry for the scheduled job: POST /internal/tick, then exit
   config.ts             zod-validated env
-  api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick
+  api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick,
+                        pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans
+  pact/                 model.ts: the pact shape and its validation
+  plan/                 model.ts: one week of workouts; planner.ts: Claude (Foundry) writes it;
+                        service.ts: generate, save edits, fill in missing weeks on each tick
   work/                 handlers.ts: what to do with an inbox / outbox item  ← add business logic here
                         runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
   whatsapp/             Graph API client (retry/backoff), webhook types, signature check
-  store/                Store interface (inbox, outbox, statuses, contacts): memory | Cosmos DB
+  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans): memory | Cosmos DB
+web/                    setup.html: the pact setup page (plain HTML + script, served at /setup)
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

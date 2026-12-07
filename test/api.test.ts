@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { createLogger } from '../src/logger';
+import { unconfiguredPlanner } from '../src/plan/planner';
+import { PlanService } from '../src/plan/service';
+import { MemoryStore } from '../src/store/memory';
 import type { Box } from '../src/store/types';
 import type { SweepResult } from '../src/work/runner';
 import { sign, silentLogger, statusPayload, testConfig, textMessagePayload } from './helpers';
@@ -28,7 +31,7 @@ describe('API', () => {
 
   beforeEach(() => {
     queue = new RecordingRunner();
-    app = buildServer({ config: testConfig, runner: queue, logger: silentLogger });
+    app = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), logger: silentLogger });
   });
 
   it('GET /healthz', async () => {
@@ -59,7 +62,7 @@ describe('API', () => {
     it('never writes the verify token to the logs, even on a mistyped path', async () => {
       const lines: string[] = [];
       const logger = createLogger('debug', { write: (s: string) => void lines.push(s) });
-      const logged = buildServer({ config: testConfig, runner: queue, logger });
+      const logged = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), logger });
       const token = testConfig.WHATSAPP_VERIFY_TOKEN;
       const qs = `hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}&hub_verify_token=${token}`;
 
