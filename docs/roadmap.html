@@ -122,7 +122,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps roadmap: the pact</h1>
-<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: Opus writes each week's workouts fresh, and you can edit them on the page. The rest of the pact (morning cards, check-ins, the ledger) is a proposal for review and not built yet.</p>
+<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: an AI planner (GPT-5.5 on Azure OpenAI) writes each week's workouts fresh, and you can edit them on the page. The rest of the pact (morning cards, check-ins, the ledger) is a proposal for review and not built yet.</p>
 <nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Features</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
@@ -133,7 +133,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <main>
 <section class="band" style="padding-top:0">
 <div class="wrap">
-<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of the pact service: two phones talk to Meta; Meta sends webhooks to one app. The app saves each webhook to a Cosmos DB inbox, runs the pact rules, writes messages to a Cosmos DB outbox, sends them through Meta and calls the Claude API. A scheduled job wakes the app every 15 minutes for timed work and retries. Secrets come from Key Vault."></svg></div></div>
+<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of the pact service: two phones talk to Meta; Meta sends webhooks to one app. The app saves each webhook to a Cosmos DB inbox, runs the pact rules, writes messages to a Cosmos DB outbox, sends them through Meta and calls Azure OpenAI. A scheduled job wakes the app every 15 minutes for timed work and retries. Secrets come from Key Vault."></svg></div></div>
 <div class="play">
 <div class="now" aria-live="polite">
 <div class="count" id="count">1 <small>of 6</small></div>
@@ -145,7 +145,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <button id="next" aria-label="Next step">Next</button>
 </div>
 </div>
-<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message or task. Blue lines: what your phones send. Black lines: what the service does. There is no queue between pieces: the app answers Meta, does the work and sends, and Cosmos DB holds anything still to do. The Claude box is dashed because it runs on Anthropic's servers (or Microsoft Foundry), not in your Azure apps. Click a step to jump to it.</p></div>
+<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message or task. Blue lines: what your phones send. Black lines: what the service does. There is no queue between pieces: the app answers Meta, does the work and sends, and Cosmos DB holds anything still to do. The Azure OpenAI box is dashed because the models run in Microsoft's model service, not in your Container Apps. Click a step to jump to it.</p></div>
 </div>
 </div>
 </section>
@@ -177,12 +177,12 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <section class="band alt" id="features">
 <div class="wrap">
 <h2>Features, in the order they would ship</h2>
-<p>Phase 1 is a complete pact on its own. Decided since: Opus writes the weekly plan from Phase 1 instead of a fixed rotation (built). Each later phase adds one AI job on top.</p>
+<p>Phase 1 is a complete pact on its own. Decided since: the AI planner writes the weekly plan from Phase 1 instead of a fixed rotation (built), and the models are GPT on Azure OpenAI, not Claude, because Claude on Azure is sold through Marketplace, which the Visual Studio subscription can't buy from. Each later phase adds one AI job on top.</p>
 <div class="feat">
 <div class="card first"><h3>Phase 1: the pact</h3><p class="tag">No AI. Ships first.</p><ul>
 <li><b>One app first (built).</b> Merge the api and worker, replace Service Bus with the Cosmos inbox and outbox, add the 15-minute scheduled job. Today's notifications keep working.</li>
-<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which, and a training brief for Claude (minutes per day, equipment, injuries, goals). Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
-<li><b>Weekly plan by Opus (built).</b> Each tick fills in any missing week: this week's at once, next week's from Saturday. Opus 5.5 on Microsoft Foundry writes it from the training brief and the last 3 weeks, so every week changes. Every field is editable on the page, and Regenerate asks first. Stored in the Cosmos <code>plans</code> container, one item per pact-week. Until Foundry is connected, weeks are written by hand.</li>
+<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which, and a training brief for the AI planner (minutes per day, equipment, injuries, goals). Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
+<li><b>Weekly plan by the AI planner (built).</b> Each tick fills in any missing week: this week's at once, next week's from Saturday. GPT-5.5 on Azure OpenAI writes it from the training brief and the last 3 weeks, so every week changes. Every field is editable on the page, and Regenerate asks first. Stored in the Cosmos <code>plans</code> container, one item per pact-week. Without the planner, weeks can be written by hand.</li>
 <li><b>Morning card.</b> Today's workout with Done, Swap and Excuse buttons, at a time each person picks.</li>
 <li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds.</li>
 <li><b>Evening reminder.</b> 8 pm local, only on a required day with no check-in yet.</li>
@@ -190,15 +190,15 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <li><b>Excused days.</b> Sick or Travel, no penalty, the partner is told. <b>Pause</b> covers a long trip.</li>
 <li><b>Misses and the ledger.</b> The day closes at local midnight; late check-ins count until 9 am. Then an IOU is recorded. PAID settles it; the partner confirms.</li>
 <li><b>Text commands.</b> STATUS (this week, streak, IOUs), HELP, PAUSE, STOP.</li>
-<li><b>Sunday summary</b> with next week's plan (already written by Opus, see above).</li>
+<li><b>Sunday summary</b> with next week's plan (already written by the AI planner, see above).</li>
 </ul></div>
-<div class="card"><h3>Phase 2: challenge day</h3><p class="tag">Claude Haiku 5.5, a few cents a year.</p><ul>
+<div class="card"><h3>Phase 2: challenge day</h3><p class="tag">GPT-5-mini on Azure OpenAI, from credits, a few cents a year.</p><ul>
 <li><b>Free-form results.</b> "plank 1:35, then 22 push-ups, knees after 15" becomes plank 95 s and push-ups 22 (15 full).</li>
 <li><b>Asks when unsure.</b> If the reading isn't clear, it replies with what it understood and a Confirm button.</li>
 <li><b>Personal bests</b> and side-by-side results in the partner update and the Sunday summary.</li>
 <li><b>Trends.</b> Your challenge numbers over time in STATUS.</li>
 </ul></div>
-<div class="card"><h3>Phase 3: AI coach</h3><p class="tag">Claude Opus 5.5, under $1 a month.</p><ul>
+<div class="card"><h3>Phase 3: AI coach</h3><p class="tag">GPT-5.5 on Azure OpenAI, from credits.</p><ul>
 <li><b>Weekly plan from your history.</b> Looks at 4 weeks of check-ins, results, swaps and feedback, and mixes things up.</li>
 <li><b>Constraints you set.</b> Your lower back rules out exercises before the AI sees the list; it can't pick what was removed.</li>
 <li><b>Sunday question.</b> "Last week was: Too easy / About right / Too hard" steers the next plan.</li>
@@ -216,7 +216,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <div class="pipe" id="pipe">
 <div class="pc"><h3>Exercise library</h3><p>About 60 no-equipment exercises, each with minutes, level and tags such as spinal-flexion or jumping.</p></div>
 <div class="pc"><h3>Filter in code</h3><p>Your avoid list removes, for example, sit-ups, crunches, V-ups and Russian twists. Your brother's list is separate.</p></div>
-<div class="pc"><h3>Claude picks</h3><p>Opus 5.5 sees the allowed IDs, the week's pattern, 4 weeks of history and your feedback. The reply is fixed-shape JSON.</p></div>
+<div class="pc"><h3>The model picks</h3><p>GPT-5.5 sees the allowed IDs, the week's pattern, 4 weeks of history and your feedback. The reply is fixed-shape JSON.</p></div>
 <div class="pc"><h3>Code checks</h3><p>Each day is about 15 minutes, matches its slot (light day stays light), uses allowed IDs only, and isn't a copy of last week.</p></div>
 <div class="pc"><h3>Saved and sent</h3><p>Stored in Cosmos DB, sent Sunday evening. On failure, last week's plan goes out with swaps.</p></div>
 </div>
@@ -243,16 +243,16 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <section class="band alt" id="pieces">
 <div class="wrap">
 <h2>What changes from today's service</h2>
-<p>Key Vault, Cosmos DB, the registry and the deploy pipeline stay. The api and worker become one app, Service Bus goes away, and a small scheduled job, a few database containers and the Claude calls come in.</p>
+<p>Key Vault, Cosmos DB, the registry and the deploy pipeline stay. The api and worker become one app, Service Bus goes away, and a small scheduled job, a few database containers and the Azure OpenAI calls come in.</p>
 <div class="scroll">
 <table class="stack">
 <thead><tr><th>Piece</th><th>Today</th><th>With the pact</th></tr></thead>
 <tbody>
-<tr><td>app</td><td>Two Container Apps, each always on: <b>api</b> (webhooks, <code>POST /api/notifications</code>) and <b>worker</b> (sends templates, records statuses, STOP / START)</td><td>One Container App does both. It checks webhooks, runs the pact rules (check-ins, swaps, excuses, the ledger, partner updates, commands), calls Claude and sends through Meta. It also serves the setup page, locked with <code>API_KEY</code>. <code>POST /api/notifications</code> stays.</td></tr>
+<tr><td>app</td><td>Two Container Apps, each always on: <b>api</b> (webhooks, <code>POST /api/notifications</code>) and <b>worker</b> (sends templates, records statuses, STOP / START)</td><td>One Container App does both. It checks webhooks, runs the pact rules (check-ins, swaps, excuses, the ledger, partner updates, commands), calls Azure OpenAI and sends through Meta. It also serves the setup page, locked with <code>API_KEY</code>. <code>POST /api/notifications</code> stays.</td></tr>
 <tr><td>scheduled job</td><td>None</td><td>New Container Apps Job on a 15-minute cron. It only wakes the app (<code>POST /internal/tick</code> with the API key). The app then finds whose morning, 8 pm, 9 am cutoff or Sunday evening it is, and retries anything pending. Runs for seconds; billed only while it runs.</td></tr>
 <tr><td>Service Bus</td><td>Queues <code>outbound</code>, <code>inbound</code></td><td>Removed. The Cosmos inbox and outbox do its job (next section).</td></tr>
 <tr><td>Cosmos DB</td><td><code>messages</code>, <code>contacts</code></td><td>Adds <code>inbox</code> and <code>outbox</code> (work in progress), <code>pacts</code> (members, stake, charities, pattern), <code>plans</code> (one per pact-week), <code>days</code> (one per person-day: done, excused, missed, result), <code>ledger</code> (IOUs and PAID), <code>exercises</code> (the library).</td></tr>
-<tr><td>Claude</td><td>None</td><td>Claude API key in Key Vault (or Microsoft Foundry, billed on Azure). Haiku 5.5 reads challenge results; Opus 5.5 writes the weekly plan.</td></tr>
+<tr><td>AI models</td><td>None</td><td>Azure OpenAI in the same subscription, keyless (managed identity), paid from credits. GPT-5.5 writes the weekly plan (built); GPT-5-mini will read challenge results.</td></tr>
 <tr><td>Meta</td><td><code>hello_world</code></td><td>New Utility templates, each approved by Meta: workout card, reminder, partner update, missed day, weekly plan.</td></tr>
 </tbody>
 </table>
@@ -297,8 +297,8 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <tr><td>Azure (one always-on app at 0.5 vCPU / 1 GiB, Cosmos, registry, Key Vault, logs)</td><td class="n">$10–20</td></tr>
 <tr><td>Clock job (seconds of run time, 96 times a day)</td><td class="n">under $1</td></tr>
 <tr><td>Meta templates (about 120 business-initiated messages)</td><td class="n">under $1</td></tr>
-<tr><td>Opus 5.5 weekly plan ($4 / $20 per million tokens)</td><td class="n">under $1</td></tr>
-<tr><td>Haiku 5.5 challenge parsing</td><td class="n">cents</td></tr>
+<tr><td>GPT-5.5 weekly plan (Azure OpenAI, per token, from credits)</td><td class="n">small</td></tr>
+<tr><td>GPT-5-mini challenge parsing</td><td class="n">cents</td></tr>
 <tr><td>Total</td><td class="n"><b>about $12–23</b></td></tr>
 </tbody>
 </table>
@@ -307,7 +307,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <div>
 <h2>Capacity</h2>
 <p>The pact makes a few dozen requests a day. One 0.5 vCPU app copy should take a few hundred webhooks a second, since each is a signature check and one Cosmos write before the 200. Not measured yet: a load test would settle it.</p>
-<p>If it ever needs more copies, nothing changes: the inbox and outbox ids keep two copies from doing the same work. Claude calls are HTTPS requests; the models run elsewhere, so they need no extra CPU here.</p>
+<p>If it ever needs more copies, nothing changes: the inbox and outbox ids keep two copies from doing the same work. Model calls are HTTPS requests; the models run elsewhere, so they need no extra CPU here.</p>
 </div>
 </div>
 </section>
@@ -330,7 +330,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <tr><td>Who gets the money?</td><td>Each member names one charity; your misses go to your partner's.</td><td>Matches how you play now.</td></tr>
 <tr><td>With three or more people?</td><td>Open: split across the others, or one group charity per month.</td><td>Not needed for two; data model allows either.</td></tr>
 <tr><td>Settling an IOU</td><td>The payer replies PAID; the partner taps Confirm.</td><td>No money or payment details ever pass through the service.</td></tr>
-<tr><td>Claude API or Foundry?</td><td>Claude API directly; Foundry is a config change later.</td><td>Same prices; Foundry only helps if you want it on the Azure bill.</td></tr>
+<tr><td>Which AI models?</td><td><b>Decided:</b> GPT-5.5 and GPT-5-mini on Azure OpenAI, in the Visual Studio subscription.</td><td>Everything stays in one subscription and is paid from credits, with no keys. Claude on Azure is sold through Marketplace, which that subscription type can't buy from.</td></tr>
 </tbody>
 </table>
 </div>
@@ -349,7 +349,7 @@ you:{c:0,r:0,t:'You',s:'phone · US',ph:1},
 bro:{c:0,r:2,t:'Brother',s:'phone · India',ph:1},
 meta:{c:1,span:[0,2],t:'Meta',s:'Cloud API'},
 app:{c:2,span:[0,2],t:'app',s:'webhooks · pact rules'},
-claude:{c:3,r:0,t:'Claude API',s:'Opus · Haiku',dash:1},
+claude:{c:3,r:0,t:'Azure OpenAI',s:'GPT-5.5 · GPT-5-mini',dash:1},
 cosmos:{c:3,r:1,t:'Cosmos DB',s:'inbox, outbox, pacts'},
 kv:{c:3,r:2,t:'Key Vault',s:'tokens, keys'},
 sched:{c:4,r:0,t:'scheduled job',s:'every 15 min'}};
@@ -358,7 +358,7 @@ const S=[
 {n:'Sunday plan',steps:[
 ['sched>app','Sunday 5 pm, each local time','Every 15 minutes the scheduled job wakes the app. This time the app sees it is Sunday evening for someone.'],
 ['app>cosmos','Reads the history','Four weeks of plans, check-ins, challenge results, Sunday feedback, and each person\'s avoid list. A plan already saved for plan:2026-W50 means the work was done, so a repeat tick stops here.'],
-['app>claude','Claude writes the week','Opus 5.5 gets only the exercises left after the filters and must answer in a fixed JSON shape using their IDs.'],
+['app>claude','GPT-5.5 writes the week','GPT-5.5 gets only the exercises left after the filters and must answer in a fixed JSON shape using their IDs.'],
 ['app>cosmos','Checked, saved, put in the outbox','Code checks minutes, slots and IDs before saving. A failed check uses last week\'s plan with swaps instead. One outbox entry per person, ids like plan:2026-W50:sai.'],
 ['app>meta','Sent to Meta','The weekly_plan template: the week at a glance. Each outbox entry is marked sent; a failed one waits for the next tick.'],
 ['meta>you','You get the week','With your back-safe swaps already in place.'],
@@ -379,8 +379,8 @@ const S=[
 {n:'Challenge day',steps:[
 ['you>meta','Reply in your own words','"plank 1:35, then 22 push-ups, knees after 15"'],
 ['meta>app','Signed webhook','Same path as a tap.'],
-['app>cosmos','Saved to the inbox, then 200','Meta gets its answer before Claude is called, so a slow model never makes Meta wait.'],
-['app>claude','Haiku reads it','Today\'s slot says the reply is a result, not a command. Haiku turns it into plank 95 s, push-ups 22 (15 full). If unsure, it asks you to confirm.'],
+['app>cosmos','Saved to the inbox, then 200','Meta gets its answer before the model is called, so a slow model never makes Meta wait.'],
+['app>claude','GPT-5-mini reads it','Today\'s slot says the reply is a result, not a command. GPT-5-mini turns it into plank 95 s, push-ups 22 (15 full). If unsure, it asks you to confirm.'],
 ['app>cosmos','Saved, compared','Checked against your past results for a personal best, and the replies written to the outbox.'],
 ['app>meta','Results go out','Your result now, your brother\'s once he posts.'],
 ['meta>bro','Your brother sees the numbers','Side by side in the Sunday summary too.']]},

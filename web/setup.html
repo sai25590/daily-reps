@@ -92,12 +92,12 @@
         <h2 id="w-title" style="margin:0">Workouts</h2>
         <button id="w-back" class="link" type="button">Back to the list</button>
       </div>
-      <p class="muted" style="margin-top:6px">Claude writes a new plan for every week, about 2 days before it starts, from the pact's training brief and the last few weeks. Change anything you like, then save. Nobody is messaged yet.</p>
+      <p class="muted" style="margin-top:6px">The AI planner writes a new plan for every week, about 2 days before it starts, from the pact's training brief and the last few weeks. Change anything you like, then save. Nobody is messaged yet.</p>
       <div id="w-tabs" class="tabs"></div>
       <p id="w-status" style="margin:12px 0 0"></p>
-      <p id="w-setup" class="note hidden" style="margin-top:10px">Claude isn't set up yet, so plans can't be generated. Write the week by hand for now; README section 3.6 shows how to connect Claude on Microsoft Foundry.</p>
+      <p id="w-setup" class="note hidden" style="margin-top:10px">The AI planner isn't set up yet, so plans can't be generated. Write the week by hand for now; README section 3.6 shows how to connect Azure OpenAI.</p>
       <div class="row" style="margin-top:12px">
-        <button id="w-generate" class="primary" type="button">Generate with Claude</button>
+        <button id="w-generate" class="primary" type="button">Generate with AI</button>
         <button id="w-manual" type="button">Write it by hand</button>
       </div>
     </div>
@@ -136,20 +136,20 @@
 
     <div class="card">
       <h2>The week</h2>
-      <p class="muted">Which days are required. Workout, light and challenge days are: missing one costs the stake. Optional days never do. What to do on each day is written fresh every week by Claude (see <b>Workouts</b> in the list), and you can edit it.</p>
+      <p class="muted">Which days are required. Workout, light and challenge days are: missing one costs the stake. Optional days never do. What to do on each day is written fresh every week by the AI planner (see <b>Workouts</b> in the list), and you can edit it.</p>
       <div class="field" data-path="week"></div>
       <div id="week" class="week"></div>
     </div>
 
     <div class="card">
-      <h2>Training brief for Claude</h2>
-      <p class="muted">Claude reads this every week when it writes the plan. Everyone in the pact does the same plan.</p>
+      <h2>Training brief for the AI planner</h2>
+      <p class="muted">The AI planner reads this every week when it writes the plan. Everyone in the pact does the same plan.</p>
       <div class="field" data-path="training.minutes" style="max-width:200px">
         <label for="t-minutes">Minutes per day</label>
         <input id="t-minutes" type="number" min="5" max="90" step="1">
       </div>
       <div class="field" data-path="training.notes">
-        <label for="t-notes">What Claude should know</label>
+        <label for="t-notes">What the planner should know</label>
         <textarea id="t-notes" maxlength="1000" rows="4" placeholder="Equipment (e.g. a pair of 5 kg dumbbells, a mat), space (small room, no jumping), injuries (bad left knee), goals (lose weight, first pull-up)"></textarea>
       </div>
     </div>
@@ -382,7 +382,7 @@
     }
   }
 
-  // ---- Workouts (one plan per week, written by Claude, editable) --------------------------
+  // ---- Workouts (one plan per week, written by the AI planner, editable) --------------------------
   let wk;   // { pact, data: GET /plans response, week: selected Monday, draft: days being edited, dirty }
 
   const enc = encodeURIComponent;
@@ -425,12 +425,12 @@
     const when = (iso) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     $('w-status').textContent = !plan
       ? 'No plan for this week yet.' + (data.planner.configured ? ' The app writes it automatically about 2 days before the week starts, or generate it now.' : '')
-      : plan.source === 'claude'
+      : plan.source === 'ai'
         ? 'Written by ' + plan.model + ' on ' + when(plan.updatedAt) + '.'
         : 'Edited by hand on ' + when(plan.updatedAt) + (plan.model ? ' (first written by ' + plan.model + ').' : '.');
     show($('w-setup'), !data.planner.configured);
     $('w-generate').disabled = !data.planner.configured;
-    $('w-generate').textContent = plan ? 'Regenerate with Claude' : 'Generate with Claude';
+    $('w-generate').textContent = plan ? 'Regenerate with AI' : 'Generate with AI';
     show($('w-manual'), !plan);
     renderDays();
   }
@@ -485,16 +485,16 @@
 
   async function generate() {
     const plan = wk.data.plans[wk.week];
-    if ((plan || wk.dirty) && !confirm('Replace this week with a new plan from Claude? Your changes to this week will be lost.')) return;
+    if ((plan || wk.dirty) && !confirm('Replace this week with a new plan from the AI planner? Your changes to this week will be lost.')) return;
     const btn = $('w-generate');
     btn.disabled = true;
-    btn.textContent = 'Claude is writing the week (up to a minute)...';
+    btn.textContent = 'Writing the week (up to a minute)...';
     try {
       const res = await api('POST', '/api/pacts/' + enc(wk.pact.id) + '/plans/' + wk.week + '/generate', plan ? { version: plan.version } : {});
       if (res.status === 200) {
         wk.data.plans[wk.week] = res.data;
         renderWorkouts();
-        flash('Claude wrote a new plan for this week.');
+        flash('The AI planner wrote a new plan for this week.');
         return;
       }
       showIssues([], (res.data && res.data.message) || 'Generating failed (HTTP ' + res.status + ').', $('w-error'));
@@ -502,7 +502,7 @@
       if (!err.handled) showIssues([], 'Could not reach the app: ' + err.message, $('w-error'));
     } finally {
       btn.disabled = !wk.data.planner.configured;
-      btn.textContent = wk.data.plans[wk.week] ? 'Regenerate with Claude' : 'Generate with Claude';
+      btn.textContent = wk.data.plans[wk.week] ? 'Regenerate with AI' : 'Generate with AI';
     }
   }
 
