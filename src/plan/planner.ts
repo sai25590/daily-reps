@@ -1,12 +1,12 @@
-import type Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import type OpenAI from 'openai';
+import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import { DAYS, type Day, type Pact } from '../pact/model';
 import { addDays, type PlannedDay, type WeekPlan } from './model';
 
 /** Writes one week of workouts for a pact. */
 export interface Planner {
-  /** False when Claude isn't set up: generating is refused and plans are written by hand. */
+  /** False when no model is set up: generating is refused and plans are written by hand. */
   readonly configured: boolean;
   readonly model: string | undefined;
   planWeek(input: { pact: Pact; weekStart: string; recent: WeekPlan[] }): Promise<Record<Day, PlannedDay>>;
@@ -26,11 +26,11 @@ export const unconfiguredPlanner: Planner = {
   configured: false,
   model: undefined,
   async planWeek() {
-    throw new PlannerError('Claude is not set up yet (ANTHROPIC_FOUNDRY_RESOURCE is empty). Write this week by hand for now.', 503);
+    throw new PlannerError('The AI planner is not set up yet (AZURE_OPENAI_ENDPOINT is empty). Write this week by hand for now.', 503);
   },
 };
 
-// What Claude returns. Kept free of length limits: they are checked afterwards (plan/model.ts) so a
+// What the model returns. Kept free of length limits: they are checked afterwards (plan/model.ts) so a
 // slightly long answer is trimmed or reported instead of failing the structured-output schema.
 const dayOutput = z.object({
   title: z.string(),
@@ -55,9 +55,10 @@ Rules:
 - For each exercise give sets and reps or time, and one short cue in "detail". Use "notes" for an easier and a harder version.
 - Keep titles short (under 40 characters). Write plainly; no emoji.`;
 
-type ParseClient = { messages: Pick<Anthropic['messages'], 'parse'> };
+type ParseClient = { responses: Pick<OpenAI['responses'], 'parse'> };
 
-export class ClaudePlanner implements Planner {
+/** Azure OpenAI (Responses API, structured output). `model` is the deployment name. */
+export class GptPlanner implements Planner {
   readonly configured = true;
 
   constructor(
@@ -73,15 +74,10 @@ export class ClaudePlanner implements Planner {
           .join('\n\n')
       : 'None: this is the first week.';
 
-    const response = await this.client.messages.parse({
+    const response = await this.client.responses.parse({
       model: this.model,
-      max_tokens: 16000,
-      output_config: { effort: 'medium', format: zodOutputFormat(weekOutput) },
-      system: SYSTEM,
-      messages: [
-        {
-          role: 'user',
-          content: `Plan the week starting Monday ${weekStart} for a pact of ${pact.members.length} people.
+      instructions: SYSTEM,
+      input: `Plan the week starting Monday ${weekStart} for a pact of ${pact.members.length} people.
 
 Time per day: ${pact.training.minutes} minutes.
 
@@ -93,14 +89,16 @@ ${days}
 
 Recent weeks, to vary from:
 ${history}`,
-        },
-      ],
+      reasoning: { effort: 'medium' },
+      max_output_tokens: 16000,
+      text: { format: zodTextFormat(weekOutput, 'week_plan') },
     });
 
-    if (response.stop_reason === 'refusal') throw new PlannerError('Claude declined to write this plan. Try again, or write it by hand.', 502);
-    if (response.stop_reason === 'max_tokens' || !response.parsed_output) {
-      throw new PlannerError('Claude returned an incomplete plan. Try again.', 502);
+    const refused = response.output.some((o) => o.type === 'message' && o.content.some((c) => c.type === 'refusal'));
+    if (refused) throw new PlannerError('The AI planner declined to write this plan. Try again, or write it by hand.', 502);
+    if (response.status !== 'completed' || !response.output_parsed) {
+      throw new PlannerError('The AI planner returned an incomplete plan. Try again.', 502);
     }
-    return response.parsed_output as Record<Day, PlannedDay>;
+    return response.output_parsed as Record<Day, PlannedDay>;
   }
 }

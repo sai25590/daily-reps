@@ -10,7 +10,7 @@ export function registerInternalRoutes(app: FastifyInstance, { config, runner, p
       return reply.code(401).send({ error: 'unauthorized' });
     }
     const result = await runner.sweep();
-    // Not awaited: writing a week with Claude can take a minute, longer than the job should wait.
+    // Not awaited: writing a week with the AI planner can take a minute, longer than the job should wait.
     void plans.ensureUpcoming().then(
       (planned) => (planned.generated || planned.failed) && req.log.info({ planned }, 'week plans'),
       (err) => req.log.error({ err }, 'planning failed'),

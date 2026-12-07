@@ -1,12 +1,11 @@
 import './telemetry'; // keep first
-import { betaRefusalFallbackMiddleware } from '@anthropic-ai/sdk';
-import { AnthropicFoundry } from '@anthropic-ai/foundry-sdk';
+import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
 import { loadConfig } from './config';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
-import { ClaudePlanner, unconfiguredPlanner, type Planner } from './plan/planner';
+import { GptPlanner, unconfiguredPlanner, type Planner } from './plan/planner';
 import { PlanService } from './plan/service';
 import { MemoryStore } from './store/memory';
 import type { Store } from './store/types';
@@ -52,16 +51,13 @@ async function main() {
 }
 
 function createPlanner(config: ReturnType<typeof loadConfig>): Planner {
-  if (!config.ANTHROPIC_FOUNDRY_RESOURCE) return unconfiguredPlanner;
-  const client = new AnthropicFoundry({
-    resource: config.ANTHROPIC_FOUNDRY_RESOURCE,
-    ...(config.ANTHROPIC_FOUNDRY_API_KEY
-      ? { apiKey: config.ANTHROPIC_FOUNDRY_API_KEY }
-      : { azureADTokenProvider: getBearerTokenProvider(new DefaultAzureCredential(), 'https://ai.azure.com/.default') }),
-    // Foundry has no server-side fallback; this retries a declined request on a second deployment, if there is one.
-    ...(config.CLAUDE_FALLBACK_MODEL ? { middleware: [betaRefusalFallbackMiddleware([{ model: config.CLAUDE_FALLBACK_MODEL }])] } : {}),
+  if (!config.AZURE_OPENAI_ENDPOINT) return unconfiguredPlanner;
+  const client = new OpenAI({
+    // Keyless: a Microsoft Entra token from the managed identity in Azure, or `az login` locally.
+    apiKey: getBearerTokenProvider(new DefaultAzureCredential(), 'https://ai.azure.com/.default'),
+    baseURL: new URL('openai/v1/', config.AZURE_OPENAI_ENDPOINT.replace(/\/?$/, '/')).toString(),
   });
-  return new ClaudePlanner(client, config.CLAUDE_MODEL);
+  return new GptPlanner(client, config.PLANNER_MODEL);
 }
 
 main().catch((err) => {

@@ -13,7 +13,7 @@ export const PLAN_AHEAD_DAYS = 2;
 
 const clip = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max);
 
-/** Fit Claude's answer into the stored limits instead of rejecting a plan for one long line. */
+/** Fit the model's answer into the stored limits instead of rejecting a plan for one long line. */
 function tidy(days: Record<Day, PlannedDay>): Record<Day, PlannedDay> {
   const out = Object.fromEntries(
     DAYS.map((d) => {
@@ -62,7 +62,7 @@ export class PlanService {
     const started = Date.now();
     const days = tidy(await this.planner.planWeek({ pact, weekStart, recent }));
     this.logger.info({ pact: pact.id, week: weekStart, model: this.planner.model, ms: Date.now() - started }, 'week planned');
-    return this.save(pact, weekStart, days, 'claude', version);
+    return this.save(pact, weekStart, days, 'ai', version);
   }
 
   /** Store a week written or edited on the setup page. */
@@ -80,7 +80,7 @@ export class PlanService {
       weekStart,
       days,
       source,
-      ...(source === 'claude' ? { model: this.planner.model } : existing?.model ? { model: existing.model } : {}),
+      ...(source === 'ai' ? { model: this.planner.model } : existing?.model ? { model: existing.model } : {}),
       createdAt: existing?.createdAt ?? at,
       updatedAt: at,
     };

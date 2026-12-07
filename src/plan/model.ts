@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DAYS, type Day } from '../pact/model';
 
 /**
- * One week of workouts for a pact, written by the planner (Claude) and editable on the setup page.
+ * One week of workouts for a pact, written by the AI planner (Azure OpenAI) and editable on the setup page.
  * Everyone in the pact follows the same plan. A new plan is made for every week, so the workouts change.
  */
 export interface PlannedDay {
@@ -20,9 +20,9 @@ export interface WeekPlan {
   /** The Monday that starts the week, YYYY-MM-DD, in the pact's home time zone (its first member's). */
   weekStart: string;
   days: Record<Day, PlannedDay>;
-  /** claude: as generated. edited: someone changed it on the setup page after (or instead of) generating. */
-  source: 'claude' | 'edited';
-  /** The model that wrote it, when source is (or was) claude. */
+  /** ai: as generated. edited: someone changed it on the setup page after (or instead of) generating. */
+  source: 'ai' | 'edited';
+  /** The model that wrote it, when source is (or was) ai. */
   model?: string;
   createdAt: string;
   updatedAt: string;

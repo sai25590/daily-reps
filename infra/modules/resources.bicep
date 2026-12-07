@@ -13,14 +13,13 @@ param whatsappVerifyToken string
 @secure()
 param apiKey string
 param apiImageName string
-param anthropicFoundryResource string
-param claudeModel string
 
 var placeholderImage = 'mcr.microsoft.com/k8se/quickstart:latest'
 
 var roles = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
+  openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd' // Cognitive Services OpenAI User: call models, nothing else
 }
 
 // ---------- Monitoring ----------
@@ -163,6 +162,64 @@ resource cosmosRoleUser 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignment
   properties: { principalId: principalId, roleDefinitionId: cosmosContributor, scope: cosmos.id }
 }
 
+// ---------- Azure OpenAI ----------
+// Sold by Microsoft directly (not through Marketplace), so it works on credit subscriptions.
+// Keys are disabled: the app signs in with its managed identity, you with `az login`.
+resource openai 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
+  name: 'oai-${resourceToken}'
+  location: location
+  tags: tags
+  kind: 'OpenAI'
+  sku: { name: 'S0' }
+  properties: {
+    customSubDomainName: 'oai-${resourceToken}'
+    publicNetworkAccess: 'Enabled'
+    disableLocalAuth: true
+  }
+}
+
+// DataZoneStandard keeps processing in the US data zone. Capacity is a rate limit in thousands of tokens
+// per minute, not a reservation: billing is per token used. Deployments on one account go one at a time.
+resource plannerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+  parent: openai
+  name: 'gpt-5.5' // writes the weekly plan (PLANNER_MODEL)
+  sku: { name: 'DataZoneStandard', capacity: 50 }
+  properties: {
+    model: { format: 'OpenAI', name: 'gpt-5.5', version: '2026-04-24' }
+    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+  }
+}
+
+resource readerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+  parent: openai
+  name: 'gpt-5-mini' // will read free-text replies (Phase 2); idle until then, and idle costs nothing
+  sku: { name: 'DataZoneStandard', capacity: 50 }
+  properties: {
+    model: { format: 'OpenAI', name: 'gpt-5-mini', version: '2025-08-07' }
+    versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
+  }
+  dependsOn: [plannerModel]
+}
+
+resource openAiUserApp 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: openai
+  name: guid(openai.id, identity.id, roles.openAiUser)
+  properties: {
+    principalId: identity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openAiUser)
+  }
+}
+
+resource openAiUserYou 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  scope: openai
+  name: guid(openai.id, principalId, roles.openAiUser)
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openAiUser)
+  }
+}
+
 // ---------- Container Apps ----------
 resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'cae-${resourceToken}'
@@ -197,9 +254,8 @@ var appEnv = [
   { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
   { name: 'COSMOS_DATABASE', value: cosmosDb.name }
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
-  // Claude signs in with the managed identity (no key): it needs a role on the Foundry resource, see README 3.6.
-  { name: 'ANTHROPIC_FOUNDRY_RESOURCE', value: anthropicFoundryResource }
-  { name: 'CLAUDE_MODEL', value: claudeModel }
+  { name: 'AZURE_OPENAI_ENDPOINT', value: openai.properties.endpoint }
+  { name: 'PLANNER_MODEL', value: plannerModel.name }
 ]
 
 // The one app: webhooks, /api/notifications, /internal/tick and all processing. Still named "api" so its
@@ -265,3 +321,4 @@ output acrLoginServer string = acr.properties.loginServer
 output apiUrl string = 'https://${api.outputs.fqdn}'
 output cosmosEndpoint string = cosmos.properties.documentEndpoint
 output keyVaultName string = kv.name
+output openAiEndpoint string = openai.properties.endpoint

@@ -26,12 +26,6 @@ param apiKey string
 @description('The running app image (set by the preprovision hook), so re-provisioning keeps it. Empty on a first provision.')
 param apiImageName string = ''
 
-@description('Microsoft Foundry resource that hosts Claude (name only). Empty: weekly plans are written by hand.')
-param anthropicFoundryResource string = ''
-
-@description('Claude deployment name in that resource.')
-param claudeModel string = 'claude-opus-5-5'
-
 var tags = { 'azd-env-name': environmentName }
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -55,8 +49,6 @@ module resources 'modules/resources.bicep' = {
     whatsappVerifyToken: whatsappVerifyToken
     apiKey: apiKey
     apiImageName: apiImageName
-    anthropicFoundryResource: anthropicFoundryResource
-    claudeModel: claudeModel
   }
 }
 
@@ -66,3 +58,4 @@ output API_URL string = resources.outputs.apiUrl
 output WEBHOOK_URL string = '${resources.outputs.apiUrl}/webhooks/whatsapp'
 output COSMOS_ENDPOINT string = resources.outputs.cosmosEndpoint
 output KEY_VAULT_NAME string = resources.outputs.keyVaultName
+output AZURE_OPENAI_ENDPOINT string = resources.outputs.openAiEndpoint

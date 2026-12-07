@@ -53,7 +53,7 @@ export function registerPlanRoutes(app: FastifyInstance, { config, store, plans 
       } catch (err) {
         if (err instanceof PlannerError) return reply.code(err.status).send({ error: 'planner', message: err.message });
         req.log.error({ err, pact: r.pact.id }, 'week plan failed');
-        return reply.code(502).send({ error: 'planner', message: 'Claude could not write the plan just now. Try again in a minute.' });
+        return reply.code(502).send({ error: 'planner', message: 'The AI planner could not write the plan just now. Try again in a minute.' });
       }
     },
   );

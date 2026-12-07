@@ -16,12 +16,11 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@anthropic-ai/foundry-sdk": "^1.1.1",
-    "@anthropic-ai/sdk": "^1.17.0",
     "@azure/cosmos": "^4.10.3",
     "@azure/identity": "^4.14.1",
     "@azure/monitor-opentelemetry": "^1.21.0",
     "fastify": "^5.12.8",
+    "openai": "^7.71.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   },

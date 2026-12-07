@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { DAYS, DEFAULT_WEEK, type Day, type Pact } from '../src/pact/model';
 import { addDays, mondayOf, pactWeeks, type PlannedDay } from '../src/plan/model';
-import { ClaudePlanner, PlannerError, unconfiguredPlanner, type Planner } from '../src/plan/planner';
+import { GptPlanner, PlannerError, unconfiguredPlanner, type Planner } from '../src/plan/planner';
 import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { SweepResult } from '../src/work/runner';
@@ -25,12 +25,12 @@ function pact(overrides: Partial<Pact> = {}): Pact {
 
 class FakePlanner implements Planner {
   readonly configured = true;
-  readonly model = 'claude-opus-5-5';
+  readonly model = 'gpt-5.5';
   calls: Array<{ weekStart: string; recent: string[] }> = [];
   fail = false;
   async planWeek({ weekStart, recent }: Parameters<Planner['planWeek']>[0]) {
     this.calls.push({ weekStart, recent: recent.map((r) => r.weekStart) });
-    if (this.fail) throw new PlannerError('Claude declined', 502);
+    if (this.fail) throw new PlannerError('declined', 502);
     return week(`Week ${weekStart}`);
   }
 }
@@ -50,36 +50,40 @@ describe('week dates', () => {
   });
 });
 
-describe('ClaudePlanner', () => {
+describe('GptPlanner', () => {
   function fakeClient(response: object) {
     const parse = vi.fn(async (_params: unknown) => response);
-    return { client: { messages: { parse } } as never, parse };
+    return { client: { responses: { parse } } as never, parse };
   }
+  const ok = (parsed: unknown) => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text' }] }], output_parsed: parsed });
 
   it('asks for the week with the pact brief, the day kinds and recent weeks, and returns the parsed plan', async () => {
-    const { client, parse } = fakeClient({ stop_reason: 'end_turn', parsed_output: week('W') });
-    const planner = new ClaudePlanner(client, 'claude-opus-5-5');
-    const recent = [{ id: 'crew.2026-11-23', pactId: 'crew', weekStart: '2026-11-23', days: week('Old'), source: 'claude' as const, createdAt: '', updatedAt: '' }];
+    const { client, parse } = fakeClient(ok(week('W')));
+    const planner = new GptPlanner(client, 'gpt-5.5');
+    const recent = [{ id: 'crew.2026-11-23', pactId: 'crew', weekStart: '2026-11-23', days: week('Old'), source: 'ai' as const, createdAt: '', updatedAt: '' }];
     const days = await planner.planWeek({ pact: pact(), weekStart: '2026-11-30', recent });
 
     expect(days.mon.title).toBe('W mon');
-    const params = parse.mock.calls[0]![0] as { model: string; output_config: { effort: string; format: unknown }; system: string; messages: Array<{ content: string }> };
-    expect(params.model).toBe('claude-opus-5-5');
-    expect(params.output_config.effort).toBe('medium');
-    expect(params.output_config.format).toBeDefined();
-    const prompt = params.messages[0]!.content;
-    expect(prompt).toContain('Bad left knee');
-    expect(prompt).toContain('20 minutes');
-    expect(prompt).toContain('- sat (2026-12-05): challenge');
-    expect(prompt).toContain('Week of 2026-11-23');
-    expect(prompt).toContain('Old mon');
+    const params = parse.mock.calls[0]![0] as { model: string; reasoning: { effort: string }; text: { format: { type: string; strict: boolean } }; instructions: string; input: string };
+    expect(params.model).toBe('gpt-5.5');
+    expect(params.reasoning.effort).toBe('medium');
+    expect(params.text.format.type).toBe('json_schema');
+    expect(params.text.format.strict).toBe(true);
+    expect(params.instructions).toContain('coach');
+    expect(params.input).toContain('Bad left knee');
+    expect(params.input).toContain('20 minutes');
+    expect(params.input).toContain('- sat (2026-12-05): challenge');
+    expect(params.input).toContain('Week of 2026-11-23');
+    expect(params.input).toContain('Old mon');
   });
 
   it('turns a refusal or an incomplete answer into a PlannerError', async () => {
-    await expect(new ClaudePlanner(fakeClient({ stop_reason: 'refusal', parsed_output: null }).client, 'm').planWeek({ pact: pact(), weekStart: '2026-11-30', recent: [] }))
+    const refusal = { status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }], output_parsed: null };
+    await expect(new GptPlanner(fakeClient(refusal).client, 'm').planWeek({ pact: pact(), weekStart: '2026-11-30', recent: [] }))
+      .rejects.toThrow('declined');
+    const cut = { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], output_parsed: null };
+    await expect(new GptPlanner(fakeClient(cut).client, 'm').planWeek({ pact: pact(), weekStart: '2026-11-30', recent: [] }))
       .rejects.toBeInstanceOf(PlannerError);
-    await expect(new ClaudePlanner(fakeClient({ stop_reason: 'max_tokens', parsed_output: null }).client, 'm').planWeek({ pact: pact(), weekStart: '2026-11-30', recent: [] }))
-      .rejects.toThrow('incomplete');
   });
 });
 
@@ -93,11 +97,11 @@ describe('PlanService', () => {
 
   it('stores a generated week, passes the last weeks for variety, and needs the version to replace it', async () => {
     const { store, planner, service } = setup(WED);
-    await store.createPlan({ id: 'crew.2026-11-23', pactId: 'crew', weekStart: '2026-11-23', days: week('Prev'), source: 'claude', createdAt: '', updatedAt: '' });
+    await store.createPlan({ id: 'crew.2026-11-23', pactId: 'crew', weekStart: '2026-11-23', days: week('Prev'), source: 'ai', createdAt: '', updatedAt: '' });
 
     const first = await service.generate(pact(), '2026-11-30');
-    expect(first.ok && first.plan.source).toBe('claude');
-    expect(first.ok && first.plan.model).toBe('claude-opus-5-5');
+    expect(first.ok && first.plan.source).toBe('ai');
+    expect(first.ok && first.plan.model).toBe('gpt-5.5');
     expect(planner.calls[0]!.recent).toEqual(['2026-11-23']);
 
     expect(await service.generate(pact(), '2026-11-30')).toEqual({ ok: false, reason: 'conflict' });
@@ -110,7 +114,7 @@ describe('PlanService', () => {
     const first = await service.generate(pact(), '2026-11-30');
     const edited = await service.saveEdited(pact(), '2026-11-30', week('Mine'), first.ok ? first.plan.version : '');
     expect(edited.ok && edited.plan.source).toBe('edited');
-    expect(edited.ok && edited.plan.model).toBe('claude-opus-5-5');
+    expect(edited.ok && edited.plan.model).toBe('gpt-5.5');
     expect(edited.ok && edited.plan.days.mon.title).toBe('Mine mon');
   });
 
@@ -187,7 +191,7 @@ describe('plan routes', () => {
     expect((await app.inject({ method: 'GET', url: '/api/pacts/crew/plans' })).statusCode).toBe(401);
     const res = await app.inject({ method: 'GET', url: '/api/pacts/crew/plans', headers: key });
     expect(res.json()).toEqual({
-      planner: { configured: true, model: 'claude-opus-5-5' },
+      planner: { configured: true, model: 'gpt-5.5' },
       current: '2026-11-30',
       next: '2026-12-07',
       plans: { '2026-11-30': null, '2026-12-07': null },
@@ -205,11 +209,11 @@ describe('plan routes', () => {
     expect(regen.statusCode).toBe(200);
   });
 
-  it('answers 503 with an explanation when Claude is not set up, and 502 when it fails', async () => {
+  it('answers 503 with an explanation when no planner is set up, and 502 when it fails', async () => {
     const off = await setup(unconfiguredPlanner);
     const res = await off.app.inject({ method: 'POST', url: '/api/pacts/crew/plans/2026-11-30/generate', headers: key });
     expect(res.statusCode).toBe(503);
-    expect(res.json().message).toContain('ANTHROPIC_FOUNDRY_RESOURCE');
+    expect(res.json().message).toContain('AZURE_OPENAI_ENDPOINT');
 
     const failing = new FakePlanner();
     failing.fail = true;
