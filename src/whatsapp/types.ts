@@ -54,6 +54,8 @@ export type InboundEvent =
       timestamp: string;
       type: string;
       text?: string;
+      /** A tapped quick-reply button's payload, e.g. `done:2026-12-07` from a morning card. */
+      payload?: string;
     };
 
 /** Request placed on the outbound queue. */
@@ -100,6 +102,7 @@ export function extractEvents(payload: WebhookPayload): Array<{ dedupeId: string
             timestamp: m.timestamp,
             type: m.type,
             text: m.text?.body ?? m.button?.text,
+            ...(m.button?.payload ? { payload: m.button.payload } : {}),
           },
         });
       }

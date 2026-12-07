@@ -5,12 +5,13 @@ Workout routines delivered over WhatsApp. Sends notifications through the offici
 ```
 caller ──POST /api/notifications──► app ──► Cosmos "outbox" ──► Graph API /messages
 Meta   ──POST /webhooks/whatsapp ──► app ──► Cosmos "inbox"  ──► Cosmos DB (status, opt-outs)
-scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending
+scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending,
+                                                      queue the morning cards that are due, plan missing weeks
 ```
 
 - **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`.
 - **The inbox and outbox are why nothing gets lost.** Each item is marked done when it succeeds. If a send fails, or a restart cuts it off, the item stays *pending*. Every item has an id (the `Idempotency-Key`, or Meta's message id), and a second item with the same id is never created, so nothing is sent or handled twice.
-- **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
+- **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items, puts the morning cards that are due in the outbox, and writes any week plan that's missing. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
 - Locally, an in-memory store needs no Azure resources.
 
 For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) is the plan for what comes next (the workout pact).
@@ -27,11 +28,33 @@ Everything below is in your app's dashboard at [developers.facebook.com](https:/
    2. **Assign assets:** under **Apps**, pick `daily-reps` with **Full control**; under **WhatsApp accounts**, pick your WABA with **Full control**.
    3. **Generate new token:** app `daily-reps`, expiration **Never**, permissions `whatsapp_business_messaging` and `whatsapp_business_management`. Copy it right away, because Meta shows it only once.
    4. Put it in `.env` as `WHATSAPP_ACCESS_TOKEN`. Restart `npm run dev` and send a test message to confirm it works.
-5. **Templates:** `hello_world` (en_US) exists by default. Create your own under WhatsApp Manager → Message templates, using the **Utility** category for transactional notifications. Outside the 24-hour customer-service window, you can message a user **only with approved templates**.
+5. **Templates:** `hello_world` (en_US) exists by default. Create your own under WhatsApp Manager → Message templates, using the **Utility** category for transactional notifications. Outside the 24-hour customer-service window, you can message a user **only with approved templates**. The pact needs one so far, the morning card: see 1.1.
 
 The **Client token** under App settings → Advanced is not used by this project.
 
 **While the app is unpublished**, Meta only delivers the test webhooks you trigger from the dashboard. Real replies (`STOP`/`START`) and delivery statuses (sent → delivered → read) only start arriving after you **publish** the app, which needs a privacy policy URL, an app icon and a category. Sending works either way.
+
+### 1.1 The morning card template
+
+Every morning the app sends each pact member that day's workout. The app starts that conversation, so Meta only delivers it as an **approved template**: text you register once, with blanks (`{{1}}`, `{{2}}`, …) the app fills in on every send. Meta reviews it, usually within minutes, sometimes up to a day. Until it's approved, every card fails with *"Template name does not exist in the translation (code 132001)"*.
+
+1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
+2. **Category: Utility.** It's a message about something the person signed up for, not an advert. If Meta changes it to Marketing, the card still works, but each one costs more outside the 24-hour window.
+3. **Name:** `morning_card`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
+4. **Variable type:** *Number* (the `{{1}}` style). **Body**, exactly (keep the blank lines):
+   ```
+   Good morning {{1}}. Today is {{2}}: {{3}}, about {{4}} minutes.
+
+   {{5}}
+
+   Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
+   ```
+   Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `a workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `Squats: 3 x 12, slow down · Push-ups: 3 x 8 · Plank: 3 x 30 s`.
+5. **Buttons → Quick reply**, three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date, so a tap says which day it's for. (Taps are recorded in the log for now; check-ins are the next step on the roadmap.)
+6. No header or footer. **Submit**, and wait for the status to say **Active**.
+7. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
+
+The same template serves every pact and member; what changes is the filling. `{{2}}` is *a workout day*, *a light day*, *challenge day* or *an optional day*, `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises and notes on one line (Meta doesn't allow line breaks in a variable).
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
 
@@ -56,6 +79,8 @@ npm install
 | `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses, opt-outs, pacts and week plans are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
 | `AZURE_OPENAI_ENDPOINT` | Optional. `azd env get-value AZURE_OPENAI_ENDPOINT`, after the Azure OpenAI resource exists (section 3.6) | Turns on the AI planner, which writes each week's workouts. Empty: the page says the planner isn't set up and you write weeks by hand. It's an address, not a secret: there is no key, the server signs in with your `az login` |
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
+| `MORNING_CARD_TEMPLATE` | Leave it as `morning_card` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
+| `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
 Generate the two made-up values with:
 
@@ -150,21 +175,30 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/internal/tick -Headers
 
 ### 2.4 Set up a pact (the setup page)
 
-A *pact* is a group of 2 to 8 people who do the same workouts every day and agree on a stake for each missed day. The pact says which days are required; **what to do each day is written fresh every week by an AI planner** (GPT-5.5 on Azure OpenAI), and you can edit it. The setup page creates and edits pacts. **Saving a pact sends nobody a message yet**: morning cards and check-ins come in a later step (see [docs/roadmap.html](docs/roadmap.html)).
+A *pact* is a group of 2 to 8 people who do the same workouts every day and agree on a stake for each missed day. The pact says which days are required; **what to do each day is written fresh every week by an AI planner** (GPT-5.5 on Azure OpenAI), and you can edit it. The setup page creates and edits pacts. **Nothing is sent until the pact has a start date**: from that day, each member gets a **morning card** with that day's workout at their own time. Check-ins (the card's Done, Swap and Excuse buttons) come next (see [docs/roadmap.html](docs/roadmap.html)).
 
 1. With the server running (2.2), open <http://localhost:8080/setup>.
 2. Paste your `API_KEY` from `.env`. The page keeps it in that browser tab only (sessionStorage) and sends it as the `x-api-key` header. Closing the tab forgets it; **Forget key** does it right away.
 3. **New pact**, then fill in:
+   - **Morning cards start on**: the first day cards go out. Leave it empty while you're still setting up; nobody gets anything.
    - **Members**: name; phone with country code, digits only (the same format as `to` in 2.2); time zone (start typing, e.g. `Asia/Kolkata`); when their morning card should arrive; the charity their *partner* donates to when this member misses a day; and the stake per missed day.
    - **The week**: for each day, *workout*, *light* or *challenge* (required, a miss costs the stake) or *optional* (never costs anything). At least one day must be required.
    - **Training brief for the AI planner**: minutes per day, and what the planner should know: equipment, space, injuries, goals. It's shared by the whole pact.
-4. **Save pact**. Mistakes are shown under the field they belong to.
+4. **Save pact**. Mistakes are shown under the field they belong to. Then, under each member, **Send a test card** sends that person today's card at once, whatever the time or start date. It needs this week's plan (step 5) and the approved template (1.1), and the phone must be on the test number's allowed list (section 1, step 2). If Meta refuses, the page shows why.
 5. Back in the list, **Workouts** shows this week and next week:
    - **Generate with AI** writes the week (up to a minute). **Regenerate** replaces it, after asking, because your edits to that week are lost.
    - Change any title, minutes, exercise or note, add or remove exercises, then **Save this week**. The week is then marked *edited by hand*.
    - Without the planner set up (3.6), **Write it by hand** starts an empty week.
 
 **Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. The planner is shown the last 3 weeks and told to vary from them. A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
+
+**Morning cards.** Each tick checks every pact with a start date. A member whose card time has passed today, in their own time zone, gets that day's card from the week's plan. The card goes out within 15 minutes of the time set (the tick runs every 15 minutes). Each card has an id made of the pact, the member and the date, so it goes out once however many ticks see it. Details:
+- **Which week:** the plan for the week the member's own date falls in. With members in the US and India, Monday morning in India still reads Monday from the new week's plan.
+- **Optional days** get a card only if the plan has exercises on them.
+- **No plan yet** (the planner failed and nobody wrote the week): the card waits, and the log says `no plan for this week yet`. It goes out at the next tick after a plan exists.
+- **Too late:** a card not sent by 20:00 local time (the app was down, or there was no plan all day) is skipped for that day.
+- **STOP:** someone who replied STOP gets nothing until they reply START.
+- Locally nothing calls the tick: send a test card, or call `/internal/tick` yourself (Troubleshooting above).
 
 Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
 
@@ -175,12 +209,13 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | Method and path | What it does |
 |---|---|
 | `GET /api/pacts` | `{ "pacts": [...] }` |
-| `POST /api/pacts` | Create. Body: `{ name, members: [...], week: { mon: { slot }, … sun }, training: { minutes, notes } }`. Answers `201` with the pact, including its `id` (made from the name) and `version` |
+| `POST /api/pacts` | Create. Body: `{ name, members: [...], week: { mon: { slot }, … sun }, training: { minutes, notes }, startsOn }`; `startsOn` is `YYYY-MM-DD` or empty. Answers `201` with the pact, including its `id` (made from the name) and `version` |
 | `GET /api/pacts/:id` | One pact, or `404` |
 | `PUT /api/pacts/:id` | Replace. Same body plus the `version` you loaded. `409` if someone saved in between |
 | `DELETE /api/pacts/:id` | `204` |
 | `GET /api/pacts/:id/plans` | `{ planner: { configured, model }, current, next, plans: { "<monday>": plan or null } }`. `current` and `next` are the Mondays of this and next week |
 | `POST /api/pacts/:id/plans/:monday/generate` | The AI planner writes that week. Body `{ "version": "..." }` when replacing an existing plan (else `409`). `503` if the planner isn't set up, `502` if it failed |
+| `POST /api/pacts/:id/members/:memberId/test-card` | Send that member today's morning card now and wait for Meta. `200 { status: "sent" }`; `409` with a `message` when the week has no plan or the number replied STOP; `502` with Meta's reason when it refused (for example `132001`, the template isn't approved yet) |
 | `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail }], notes }, … sun }, version }` (`version` only when the week exists). `409` if it changed in between |
 
 Only this week and next week can be generated or saved (`400` otherwise).
@@ -282,6 +317,9 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `tick` | app | A sweep ran; `result` has the counts per box |
 | `tick done` / `tick failed` | job | The job's call to `/internal/tick` |
 | `week planned` / `week plan failed; the next tick retries` | app | The AI planner wrote (or couldn't write) a pact's week. See 3.6 |
+| `morning card queued` | app | A member's card for today was put in the outbox; `notification sent` follows when Meta accepts it. The `tick` line's `result.cards` counts them |
+| `no plan for this week yet; the card waits for the next tick` | app | A card is due but the week has no plan. Generate or write it on the setup page |
+| `test card sent` | app | **Send a test card** worked |
 
 **Terminal (live):**
 ```powershell
@@ -405,8 +443,10 @@ src/
   tick.ts               entry for the scheduled job: POST /internal/tick, then exit
   config.ts             zod-validated env
   api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick,
-                        pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans
+                        pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
+                        cards.ts: the test card
   pact/                 model.ts: the pact shape and its validation
+  card/                 card.ts: fills the morning_card template; service.ts: whose card is due on each tick, test sends
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
                         service.ts: generate, save edits, fill in missing weeks on each tick
   work/                 handlers.ts: what to do with an inbox / outbox item  ← add business logic here

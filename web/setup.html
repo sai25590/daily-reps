@@ -117,10 +117,17 @@
         <h2 id="editor-title" style="margin:0">New pact</h2>
         <button id="cancel" class="link" type="button">Back to the list</button>
       </div>
-      <p class="note" style="margin-top:12px">Saving stores the pact only. Nobody gets a message yet: morning cards and check-ins come in a later step. Every phone must be on the Meta test number's allowed list for messages to reach it later.</p>
-      <div class="field" data-path="name" style="max-width:420px">
-        <label for="pact-name">Pact name</label>
-        <input id="pact-name" maxlength="60" placeholder="Morning crew">
+      <p class="note" style="margin-top:12px">Nothing is sent until the pact has a start date. From that day, each member gets a morning card at their own time with that day's workout. While the app uses Meta's test number, every phone must be on its allowed list, and the <code>morning_card</code> template must be approved in WhatsApp Manager (README 1.1). Check both with <b>Send a test card</b> under a saved member.</p>
+      <div class="grid">
+        <div class="field" data-path="name">
+          <label for="pact-name">Pact name</label>
+          <input id="pact-name" maxlength="60" placeholder="Morning crew">
+        </div>
+        <div class="field" data-path="startsOn">
+          <label for="starts-on">Morning cards start on</label>
+          <input id="starts-on" type="date">
+          <div class="muted">Leave empty to keep the pact quiet.</div>
+        </div>
       </div>
     </div>
 
@@ -257,12 +264,14 @@
   function edit(pact) {
     flash('');
     draft = pact
-      ? clone({ id: pact.id, version: pact.version, name: pact.name, members: pact.members, week: pact.week, training: pact.training || DEFAULT_TRAINING })
-      : { name: '', members: [], week: clone(DEFAULT_WEEK), training: clone(DEFAULT_TRAINING) };
+      ? clone({ id: pact.id, version: pact.version, name: pact.name, members: pact.members, week: pact.week, training: pact.training || DEFAULT_TRAINING, startsOn: pact.startsOn || '' })
+      : { name: '', members: [], week: clone(DEFAULT_WEEK), training: clone(DEFAULT_TRAINING), startsOn: '' };
     if (!pact) draft.members = [blankMember(), blankMember()];
+    draft.saved = pact ? pact.members.map((m) => ({ id: m.id, phone: m.phone })) : [];
     for (const m of draft.members) m.charity.url = m.charity.url || '';
     $('editor-title').textContent = pact ? 'Edit ' + pact.name : 'New pact';
     $('pact-name').value = draft.name;
+    $('starts-on').value = draft.startsOn;
     $('t-minutes').value = draft.training.minutes;
     $('t-notes').value = draft.training.notes;
     show($('delete'), !!pact);
@@ -301,9 +310,32 @@
           field(p + '.charity.name', 'Charity their partner donates to', input(p + '.charity.name', m.charity.name, (v) => (m.charity.name = v), { maxlength: 100 })),
           field(p + '.charity.url', 'Charity link (optional)', input(p + '.charity.url', m.charity.url, (v) => (m.charity.url = v), { type: 'url', placeholder: 'https://' })),
           field(p + '.stake.amount', 'Stake per missed day', input(p + '.stake.amount', m.stake.amount, (v) => (m.stake.amount = v), { type: 'number', min: '0', step: 'any' })),
-          field(p + '.stake.currency', 'Currency', currency))));
+          field(p + '.stake.currency', 'Currency', currency)),
+        testCard(m)));
     });
     $('add-member').disabled = draft.members.length >= 8;
+  }
+
+  /** Sends a saved member today's card now: checks the template, the allowed list and today's plan. */
+  function testCard(m) {
+    // The app sends to the number it has saved, so only saved members get the button.
+    const saved = draft.id && m.id && draft.saved.find((s) => s.id === m.id);
+    const status = h('span', { class: 'muted', role: 'status' }, saved ? '' : 'Save the pact to send this member a test card.');
+    const btn = h('button', { type: 'button', disabled: !saved, onclick: async () => {
+      btn.disabled = true;
+      status.textContent = 'Sending…';
+      try {
+        const res = await api('POST', '/api/pacts/' + encodeURIComponent(draft.id) + '/members/' + encodeURIComponent(m.id) + '/test-card');
+        status.textContent = res.status === 200
+          ? "Sent today's card to " + saved.phone + ". If it doesn't arrive, check the number is on the test number's allowed list."
+          : (res.data && res.data.message) || 'Failed (HTTP ' + res.status + ').';
+      } catch (err) {
+        status.textContent = err.handled ? '' : 'Could not reach the app: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    } }, 'Send a test card');
+    return h('div', { class: 'row', style: 'margin-top:8px;gap:12px' }, btn, status);
   }
 
   function renderWeek() {
@@ -348,8 +380,9 @@
   async function save(e) {
     e.preventDefault();
     draft.name = $('pact-name').value;
+    draft.startsOn = $('starts-on').value;
     draft.training = { minutes: $('t-minutes').value, notes: $('t-notes').value };
-    const body = { name: draft.name, members: draft.members, week: draft.week, training: draft.training };
+    const body = { name: draft.name, members: draft.members, week: draft.week, training: draft.training, startsOn: draft.startsOn };
     const btn = $('save');
     btn.disabled = true;
     try {
