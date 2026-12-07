@@ -5,7 +5,7 @@ import { unconfiguredPlanner } from '../src/plan/planner';
 import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { SweepResult } from '../src/work/runner';
-import { silentLogger, testConfig } from './helpers';
+import { silentLogger, testConfig, noCards } from './helpers';
 
 const runner = {
   async submit() {
@@ -77,7 +77,7 @@ describe('pact routes', () => {
 
   beforeEach(() => {
     store = new MemoryStore();
-    app = buildServer({ config: testConfig, runner, store, plans: new PlanService(store, unconfiguredPlanner, silentLogger), logger: silentLogger });
+    app = buildServer({ config: testConfig, runner, store, plans: new PlanService(store, unconfiguredPlanner, silentLogger), cards: noCards, logger: silentLogger });
   });
 
   it('serves the setup page with a strict CSP and no product brand in the title', async () => {

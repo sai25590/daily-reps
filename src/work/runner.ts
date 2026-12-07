@@ -13,7 +13,7 @@ export interface RunnerOptions {
   now?: () => Date;
 }
 
-type Outcome = 'done' | 'pending' | 'failed' | 'skipped';
+export type Outcome ='done' | 'pending' | 'failed' | 'skipped';
 export type SweepResult = Record<Box, Record<Exclude<Outcome, 'skipped'>, number>>;
 
 const BOXES: Box[] = ['inbox', 'outbox']; // inbox first: handling an event can add to the outbox
@@ -54,6 +54,17 @@ export class WorkRunner {
       this.inFlight.add(p);
     }
     return created;
+  }
+
+  /**
+   * Save new work and make one attempt now, waiting for it: for callers that need the answer, such as
+   * a test send from the setup page. A failure that can be retried stays pending for the sweep.
+   */
+  async submitAndWait<B extends Box>(box: B, id: string, payload: Parameters<Handlers[B]>[0]): Promise<{ outcome: Outcome; error?: string }> {
+    await this.store.addWork(box, id, payload);
+    const outcome = await this.run(box, id);
+    if (outcome === 'done') return { outcome };
+    return { outcome, error: (await this.store.getWork(box, id))?.lastError };
   }
 
   /** One attempt at one item. Handler failures are recorded on the item, not thrown. */

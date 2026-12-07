@@ -2,6 +2,7 @@ import './telemetry'; // keep first
 import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
+import { CardService } from './card/service';
 import { loadConfig } from './config';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
@@ -32,7 +33,9 @@ async function main() {
 
   const plans = new PlanService(store, createPlanner(config), logger);
 
-  const app = buildServer({ config, runner, store, plans, logger });
+  const cards = new CardService(store, runner, { name: config.MORNING_CARD_TEMPLATE, language: config.TEMPLATE_LANGUAGE }, logger);
+
+  const app = buildServer({ config, runner, store, plans, cards, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
   logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off' }, 'started');
 

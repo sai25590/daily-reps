@@ -1,9 +1,11 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import type { CardService } from '../card/service';
 import type { Config } from '../config';
 import type { Logger } from '../logger';
 import type { PlanService } from '../plan/service';
 import type { Store } from '../store/types';
 import type { WorkRunner } from '../work/runner';
+import { registerCardRoutes } from './cards';
 import { registerInternalRoutes } from './internal';
 import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
@@ -21,6 +23,7 @@ export interface ApiDeps {
   runner: Pick<WorkRunner, 'submit' | 'sweep'>;
   store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact'>;
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
+  cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   logger: Logger;
 }
 
@@ -48,5 +51,6 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerInternalRoutes(app, deps);
   registerPactRoutes(app, deps);
   registerPlanRoutes(app, deps);
+  registerCardRoutes(app, deps);
   return app;
 }

@@ -22,6 +22,11 @@ const schema = z
     // Deployment that writes the weekly plan.
     PLANNER_MODEL: z.string().trim().default('gpt-5.5'),
 
+    // The morning card template, as named and approved in WhatsApp Manager (README 1.1).
+    MORNING_CARD_TEMPLATE: z.string().trim().min(1).default('morning_card'),
+    // The language the templates were approved in: "en" is English, "en_US" is English (US).
+    TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),
+
     APPLICATIONINSIGHTS_CONNECTION_STRING: z.string().optional(),
   })
   .superRefine((c, ctx) => {

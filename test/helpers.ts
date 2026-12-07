@@ -55,3 +55,13 @@ export function textMessagePayload(from: string, body: string, id = 'wamid.IN1')
     ],
   };
 }
+
+/** For tests that build the server but don't exercise morning cards. */
+export const noCards = {
+  async sendDue() {
+    return { queued: 0, waiting: 0 };
+  },
+  async sendTest() {
+    return { status: 'no_member' as const };
+  },
+};

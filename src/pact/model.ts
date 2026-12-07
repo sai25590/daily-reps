@@ -34,6 +34,8 @@ export interface Pact {
   week: Record<Day, { slot: Slot }>;
   /** What the planner should know: shared by everyone in the pact. */
   training: { minutes: number; notes: string };
+  /** YYYY-MM-DD. Morning cards go out from this day, in each member's time zone. Unset: the pact sends nothing. */
+  startsOn?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -104,6 +106,12 @@ export const pactInput = z
     members: z.array(memberInput).min(2, 'A pact needs at least 2 members').max(8, 'At most 8 members'),
     week: z.object(Object.fromEntries(DAYS.map((d) => [d, dayInput])) as Record<Day, typeof dayInput>),
     training: trainingInput,
+    startsOn: z
+      .string()
+      .trim()
+      .refine((d) => d === '' || (/^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))), 'Pick a date, or leave it empty')
+      .optional()
+      .transform((d) => d || undefined),
   })
   .superRefine((p, ctx) => {
     const seen = { phone: new Map<string, number>(), name: new Map<string, number>() };
@@ -147,7 +155,16 @@ export function toPact(id: string, input: PactInput, previous?: Pact, now = new 
   });
   const week = Object.fromEntries(DAYS.map((d) => [d, { slot: input.week[d].slot }])) as Pact['week'];
   const training = { minutes: input.training.minutes, notes: input.training.notes };
-  return { id, name: input.name, members, week, training, createdAt: previous?.createdAt ?? at, updatedAt: at };
+  return {
+    id,
+    name: input.name,
+    members,
+    week,
+    training,
+    ...(input.startsOn ? { startsOn: input.startsOn } : {}),
+    createdAt: previous?.createdAt ?? at,
+    updatedAt: at,
+  };
 }
 
 export function slug(s: string): string {

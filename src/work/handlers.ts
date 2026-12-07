@@ -49,8 +49,8 @@ export function createHandlers({ store, whatsapp, logger }: HandlerDeps): Handle
       await store.setOptOut(e.from, false);
       logger.info({ from: maskPhone(e.from) }, 'contact opted in');
     } else {
-      // Extension point: route inbound messages to business logic here.
-      logger.info({ from: maskPhone(e.from), type: e.type, messageId: e.messageId }, 'inbound message received');
+      // Extension point: check-ins (the morning card's Done / Swap / Excuse) are handled here next.
+      logger.info({ from: maskPhone(e.from), type: e.type, payload: e.payload, messageId: e.messageId }, 'inbound message received');
     }
   }
 

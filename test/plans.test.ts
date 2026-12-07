@@ -6,7 +6,7 @@ import { GptPlanner, PlannerError, unconfiguredPlanner, type Planner } from '../
 import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { SweepResult } from '../src/work/runner';
-import { silentLogger, testConfig } from './helpers';
+import { silentLogger, testConfig, noCards } from './helpers';
 
 const day = (title: string): PlannedDay => ({ title, minutes: 15, exercises: [{ name: 'Squats', detail: '3 x 12' }], notes: '' });
 const week = (prefix: string) => Object.fromEntries(DAYS.map((d) => [d, day(`${prefix} ${d}`)])) as Record<Day, PlannedDay>;
@@ -182,7 +182,7 @@ describe('plan routes', () => {
     const store = new MemoryStore();
     await store.createPact(pact());
     const plans = new PlanService(store, planner, silentLogger, () => WED);
-    const app = buildServer({ config: testConfig, runner, store, plans, logger: silentLogger });
+    const app = buildServer({ config: testConfig, runner, store, plans, cards: noCards, logger: silentLogger });
     return { app, store, planner };
   }
 
