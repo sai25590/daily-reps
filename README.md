@@ -39,18 +39,18 @@ The **Client token** under App settings → Advanced is not used by this project
 Every morning the app sends each pact member that day's workout. The app starts that conversation, so Meta only delivers it as an **approved template**: text you register once, with blanks (`{{1}}`, `{{2}}`, …) the app fills in on every send. Meta reviews it, usually within minutes, sometimes up to a day. Until it's approved, every card fails with *"Template name does not exist in the translation (code 132001)"*.
 
 1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
-2. **Category: Utility.** It's a message about something the person signed up for, not an advert. If Meta changes it to Marketing, the card still works, but each one costs more outside the 24-hour window.
+2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. A friendlier first draft that opened with "Good morning" was flagged as Marketing ("Category does not match"). The wording below, which says it's a scheduled reminder from the pact, was approved as Utility.
 3. **Name:** `morning_card`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
 4. **Variable type:** *Number* (the `{{1}}` style). **Body**, exactly (keep the blank lines):
    ```
-   Good morning {{1}}. Today is {{2}}: {{3}}, about {{4}} minutes.
+   Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about {{4}} minutes.
 
-   {{5}}
+   Planned exercises: {{5}}
 
    Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
    ```
    Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `a workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `Squats: 3 x 12, slow down · Push-ups: 3 x 8 · Plank: 3 x 30 s`.
-5. **Buttons → Quick reply**, three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date, so a tap says which day it's for. (Taps are recorded in the log for now; check-ins are the next step on the roadmap.)
+5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date, so a tap says which day it's for. (Taps are recorded in the log for now; check-ins are the next step on the roadmap.)
 6. No header or footer. **Submit**, and wait for the status to say **Active**.
 7. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
 
