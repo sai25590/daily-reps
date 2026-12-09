@@ -6,9 +6,10 @@ import type { OutboundNotification } from '../whatsapp/types';
  * The morning card: a Meta "Utility" template, approved in WhatsApp Manager before it can be sent
  * (README 1.1). Its body has five variables and three quick-reply buttons:
  *
- *   Good morning {{1}}. Today is {{2}}: {{3}}, about {{4}} minutes.
+ *   Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about
+ *   {{4}} minutes.
  *
- *   {{5}}
+ *   Planned exercises: {{5}}
  *
  *   Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
  *
