@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildServer } from '../src/api/server';
-import { buildCard, dayOf, workoutLine } from '../src/card/card';
+import { buildCard, CARD_BODY, dayOf, fitWorkoutLine, SWAPPED_KIND, workoutLine } from '../src/card/card';
 import { CardService, localTime } from '../src/card/service';
 import { PermanentError } from '../src/errors';
 import { DAYS, DEFAULT_WEEK, pactInput, type Day, type Pact } from '../src/pact/model';
@@ -56,6 +56,9 @@ class FakeWhatsApp {
     this.sent.push({ to, template });
     return `wamid.${this.sent.length}`;
   }
+  async sendText(): Promise<string> {
+    throw new Error('not used here');
+  }
 }
 
 async function setup(at: string, p: Pact = pact()) {
@@ -69,6 +72,9 @@ async function setup(at: string, p: Pact = pact()) {
 
 // 2026-12-07 11:30 UTC: 06:30 Monday in New York, 17:00 Monday in Kolkata.
 const NY_CARD_TIME = '2026-12-07T11:30:00Z';
+
+/** The message as the member reads it. */
+const filled = (params: string[]) => CARD_BODY.replace(/\{\{(\d)\}\}/g, (_, n: string) => params[Number(n) - 1]!);
 
 const bodyParams = (t: TemplateMessage) => ((t.components![0] as { parameters: Array<{ text: string }> }).parameters).map((p) => p.text);
 
@@ -92,8 +98,8 @@ describe('the morning card', () => {
     const params = bodyParams(buildCard(TEMPLATE, p, p.members[0]!, '2026-12-07', long, 'id').template);
     for (const t of params) expect(t).not.toMatch(/[\n\t]| {5}/);
     expect(params[2]).toBe('Line one line two');
-    expect(params[4]!.length).toBeLessThanOrEqual(560);
-    expect(params[4]!.endsWith('…')).toBe(true);
+    expect(filled(params).length).toBeLessThanOrEqual(1024);
+    expect(params[4]!.endsWith(' · …')).toBe(true);
 
     const empty = bodyParams(buildCard(TEMPLATE, p, p.members[0]!, '2026-12-06', day('Rest', { exercises: [] }), 'id').template);
     expect(empty[1]).toBe('an optional day');
@@ -163,6 +169,74 @@ describe('sending the morning cards', () => {
     expect(await cards.sendDue()).toEqual({ queued: 1, waiting: 0 });
     await runner.drain();
     expect(bodyParams(whatsapp.sent[0]!.template)[2]).toBe('New week');
+  });
+
+  const checkIn = (date: string, status: 'done' | 'swapped' | 'excused', swappedTo?: string) => ({
+    id: `crew.sai.${date}`, pactId: 'crew', memberId: 'sai', date, weekStart: '2026-12-07', status,
+    ...(swappedTo ? { swappedTo } : {}), at: 'x', via: 'button' as const, messageId: 'm',
+  });
+
+  it('skips a member who already checked in for the day', async () => {
+    const { store, cards } = await setup(NY_CARD_TIME);
+    await store.createPlan(plan('2026-12-07'));
+    await store.putCheckIn(checkIn('2026-12-07', 'done'));
+    expect(await cards.sendDue()).toEqual({ queued: 1, waiting: 0 }); // Ravi only
+    expect(await store.getWork('outbox', 'card:crew:sai:2026-12-07')).toBeUndefined();
+  });
+
+  it('sends a swapped workout on the optional day it moved to', async () => {
+    const friday = '2026-12-11T11:30:00Z'; // 06:30 Friday in New York; Friday is optional and empty in the plan
+    const { store, cards, runner, whatsapp } = await setup(friday, pact({ members: [pact().members[0]!, pact().members[1]!] }));
+    await store.createPlan(plan('2026-12-07', { tue: day('Tuesday legs'), fri: day('Rest', { exercises: [] }) }));
+    await store.putCheckIn(checkIn('2026-12-08', 'swapped', '2026-12-11'));
+    await cards.sendDue();
+    await runner.drain();
+    const sai = whatsapp.sent.find((s) => s.to === '15550000001')!;
+    expect(bodyParams(sai.template).slice(1, 3)).toEqual([SWAPPED_KIND, 'Tuesday legs']);
+    expect(whatsapp.sent.some((s) => s.to === '915550000002')).toBe(false); // Ravi didn't swap; his Friday is empty
+  });
+});
+
+describe('fitting the workout into the card', () => {
+  const long = day('Easy mobility', {
+    exercises: [
+      { name: 'Brisk easy walk or march', detail: '3 min; breathe through your nose if comfortable.' },
+      { name: 'Neck and shoulder rolls', detail: '1 min; make slow circles without forcing range.' },
+      { name: 'Standing hamstring sweep', detail: '1 min x alternating sides; hinge only a little and keep back long.' },
+      { name: 'Hip circles', detail: '1 min each direction; move hips gently, not the spine.' },
+      { name: 'Chest opener', detail: '1 min; clasp hands or reach back and lift the sternum softly.' },
+    ],
+    notes:
+      'Light day. This should feel easy and leave you better than you started. Easier: shorten the walk or march in place. Harder: make the walk brisk but still conversational, and add a second round of everything if you have time and feel good doing it today.',
+  });
+
+  it('keeps the whole thing when it fits', () => {
+    expect(fitWorkoutLine(long, 2000)).toBe(workoutLine(long));
+  });
+
+  it('keeps every exercise and ends the notes at a whole sentence', () => {
+    const out = fitWorkoutLine(long, 450);
+    expect(out.length).toBeLessThanOrEqual(450);
+    expect(out).toContain('Chest opener: 1 min');
+    expect(out).toContain(' — Light day.');
+    expect(out.endsWith('.')).toBe(true);
+    expect(out).not.toContain('conversati');
+  });
+
+  it('leaves the notes out when not even a sentence fits, and cuts the exercise list at an item', () => {
+    const list = long.exercises.map((e) => `${e.name}: ${e.detail}`).join(' · ');
+    expect(fitWorkoutLine(long, list.length + 5)).toBe(list);
+    const short = fitWorkoutLine(long, 120);
+    expect(short.length).toBeLessThanOrEqual(120);
+    expect(short).toMatch(/^Brisk easy walk.* · …$/);
+  });
+
+  it('uses all the room the real card has, and stays within Meta\'s limit', () => {
+    const p = pact();
+    const params = bodyParams(buildCard(TEMPLATE, p, p.members[0]!, '2026-12-09', long, 'id').template);
+    expect(params[4]).toContain('Chest opener');
+    expect(params[4]).toContain('leave you better than you started.');
+    expect(filled(params).length).toBeLessThanOrEqual(1024);
   });
 });
 

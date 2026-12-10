@@ -1,3 +1,4 @@
+import type { CheckIn } from '../checkin/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
@@ -75,6 +76,12 @@ export interface Store {
   isOptedOut(phone: string): Promise<boolean>;
   setOptOut(phone: string, optedOut: boolean): Promise<void>;
   recordInbound(phone: string, at: string): Promise<void>;
+  getContact(phone: string): Promise<ContactRecord | undefined>;
+
+  /** Create or replace the member's check-in for that day. */
+  putCheckIn(c: CheckIn): Promise<void>;
+  /** Every member's check-ins for one week of a pact (by the Monday of each member's day). */
+  listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]>;
 }
 
 /** Shared claim rule: pending, and either never tried or idle since `staleBefore`. */

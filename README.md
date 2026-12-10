@@ -9,7 +9,7 @@ scheduled job, every 15 min ──POST /internal/tick──► app: retry anythi
                                                       queue the morning cards that are due, plan missing weeks
 ```
 
-- **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`.
+- **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`, recording check-ins and answering members' questions.
 - **The inbox and outbox are why nothing gets lost.** Each item is marked done when it succeeds. If a send fails, or a restart cuts it off, the item stays *pending*. Every item has an id (the `Idempotency-Key`, or Meta's message id), and a second item with the same id is never created, so nothing is sent or handled twice.
 - **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items, puts the morning cards that are due in the outbox, and writes any week plan that's missing. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
 - Locally, an in-memory store needs no Azure resources.
@@ -32,7 +32,10 @@ Everything below is in your app's dashboard at [developers.facebook.com](https:/
 
 The **Client token** under App settings → Advanced is not used by this project.
 
-**While the app is unpublished**, Meta only delivers the test webhooks you trigger from the dashboard. Real replies (`STOP`/`START`) and delivery statuses (sent → delivered → read) only start arriving after you **publish** the app, which needs a privacy policy URL, an app icon and a category. Sending works either way.
+**While the app is unpublished**, Meta only delivers the test webhooks you trigger from the dashboard. Real replies (button taps, check-ins, questions, `STOP`/`START`) and delivery statuses (sent → delivered → read) only start arriving after you **publish** the app. Sending works either way, which is why morning cards arrive but taps get no answer until then. To publish:
+1. **App settings → Basic:** set **Privacy policy URL** to `<API_URL>/privacy` (`azd env get-value API_URL`). The app serves that page itself (`web/privacy.html`); read it and change anything that isn't true for your pact. Also add an **App icon** (1024 × 1024) and pick a **Category** (for example *Health and fitness*), then **Save changes**.
+2. At the top of the dashboard, switch **App mode** from *Development* to **Live** (on newer dashboards: **Publish**). Meta lists anything still missing.
+3. Check the webhook still points at Azure (3.4) and is subscribed to **messages**, then tap a button on a card: you should get an answer within seconds.
 
 ### 1.1 The morning card template
 
@@ -50,11 +53,13 @@ Every morning the app sends each pact member that day's workout. The app starts 
    Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
    ```
    Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `a workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `Squats: 3 x 12, slow down · Push-ups: 3 x 8 · Plank: 3 x 30 s`.
-5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date, so a tap says which day it's for. (Taps are recorded in the log for now; check-ins are the next step on the roadmap.)
+5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date (`done:2026-12-07`), so a tap says which day it's for, even when it's tapped days later. What a tap does: *Check-ins* in 2.4.
 6. No header or footer. **Submit**, and wait for the status to say **Active**.
 7. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
 
-The same template serves every pact and member; what changes is the filling. `{{2}}` is *a workout day*, *a light day*, *challenge day* or *an optional day*, `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises and notes on one line (Meta doesn't allow line breaks in a variable).
+The same template serves every pact and member; what changes is the filling. `{{2}}` is *a workout day*, *a light day*, *challenge day*, *an optional day*, or *your swapped workout day* (2.4), `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises and notes on one line (Meta doesn't allow line breaks in a variable).
+
+Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). All the exercises go in first; the notes then fill the rest a whole sentence at a time, and are left out rather than cut mid-word. A long exercise list is cut after the last exercise that fits, with `· …`. The full day is always on the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
 
@@ -175,7 +180,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8080/internal/tick -Headers
 
 ### 2.4 Set up a pact (the setup page)
 
-A *pact* is a group of 2 to 8 people who do the same workouts every day and agree on a stake for each missed day. The pact says which days are required; **what to do each day is written fresh every week by an AI planner** (GPT-5.5 on Azure OpenAI), and you can edit it. The setup page creates and edits pacts. **Nothing is sent until the pact has a start date**: from that day, each member gets a **morning card** with that day's workout at their own time. Check-ins (the card's Done, Swap and Excuse buttons) come next (see [docs/roadmap.html](docs/roadmap.html)).
+A *pact* is a group of 2 to 8 people who do the same workouts every day and agree on a stake for each missed day. The pact says which days are required; **what to do each day is written fresh every week by an AI planner** (GPT-5.5 on Azure OpenAI), and you can edit it. The setup page creates and edits pacts. **Nothing is sent until the pact has a start date**: from that day, each member gets a **morning card** with that day's workout at their own time, checks in with its **Done**, **Swap** and **Excuse** buttons, and can ask the number questions (*Check-ins* and *Questions* below). What comes after that is in [docs/roadmap.html](docs/roadmap.html).
 
 1. With the server running (2.2), open <http://localhost:8080/setup>.
 2. Paste your `API_KEY` from `.env`. The page keeps it in that browser tab only (sessionStorage) and sends it as the `x-api-key` header. Closing the tab forgets it; **Forget key** does it right away.
@@ -198,11 +203,24 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **No plan yet** (the planner failed and nobody wrote the week): the card waits, and the log says `no plan for this week yet`. It goes out at the next tick after a plan exists.
 - **Too late:** a card not sent by 20:00 local time (the app was down, or there was no plan all day) is skipped for that day.
 - **STOP:** someone who replied STOP gets nothing until they reply START.
+- **Already checked in** for the day (for example by sending "excuse" the night before): no card.
+- **Swapped here:** on the optional day a member moved a workout to, their card carries that workout, as *your swapped workout day*.
 - Locally nothing calls the tick: send a test card, or call `/internal/tick` yourself (Troubleshooting above).
+
+**Check-ins.** A tap on a card button, or the word `done`, `swap` or `excuse` sent as a message (meaning today), is recorded in Cosmos DB (`checkins`, one item per member and day) and answered at once:
+- **Done** logs the day and says how many required days of the week are done. On an optional day it's logged as a bonus.
+- **Swap** moves a required day's workout to the next optional day of the same week that hasn't passed and isn't taken by another swap. That day then counts as required, and its card carries the workout. With no optional day left, the answer says so and nothing changes.
+- **Excuse** is for being sick or travelling: the day is excused. For now excuses aren't limited; the roadmap's ledger will decide how many count.
+- Swap and Excuse don't apply to optional days. A day logged as done stays done. Any other later answer replaces the earlier one.
+- A card's buttons work for 6 days after its date (a late tap still counts); a tap from further back is turned away.
+- **Partners** hear about each change ("Sai finished Wednesday ✅"), but only those who messaged the number in the last 24 hours: outside that window Meta only delivers approved templates, and partner updates as a template are a later roadmap step.
+- A required day with no check-in by the end of the member's day is a miss. Nothing is charged yet: the ledger is a later roadmap step.
+
+**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. Every member can see every other member's check-ins. Each message is answered on its own; it doesn't remember earlier ones. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
 
 Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
 
-With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts` and `plans`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
+With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts`, `plans` and `checkins`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
 
 The page only calls the JSON endpoints below, so you can also script them. All need `x-api-key`:
 
@@ -320,6 +338,9 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `morning card queued` | app | A member's card for today was put in the outbox; `notification sent` follows when Meta accepts it. The `tick` line's `result.cards` counts them |
 | `no plan for this week yet; the card waits for the next tick` | app | A card is due but the week has no plan. Generate or write it on the setup page |
 | `test card sent` | app | **Send a test card** worked |
+| `check-in` | app | A member tapped a button or sent done / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
+| `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
+| `message from a number in no pact` | app | Someone not in any pact wrote to the number |
 
 **Terminal (live):**
 ```powershell
@@ -353,7 +374,7 @@ What gets created (resource group `rg-<env>`):
 | User-assigned managed identity | Used by the app and the job for ACR, Key Vault, Cosmos and Azure OpenAI. No connection strings or keys anywhere |
 | Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
 | Azure OpenAI `oai-*` | The AI planner's models, `gpt-5.5` and `gpt-5-mini` (section 3.6). Called with the managed identity; keys are off |
-| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week) |
+| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week), `checkins` (Done / Swap / Excuse, one item per member and day) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
 
@@ -379,15 +400,15 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 
 | Deployment | Job |
 |---|---|
-| `gpt-5.5` | Writes each week's workouts (`PLANNER_MODEL`) |
+| `gpt-5.5` | Writes each week's workouts, and answers members' questions in the chat (`PLANNER_MODEL`) |
 | `gpt-5-mini` | Will read free-text replies such as "plank 1:35, 22 push-ups" (Phase 2 of the roadmap). Unused until then |
 
 - **Why Azure OpenAI and not Claude:** Claude on Azure is sold through Azure Marketplace, which Visual Studio (credit) subscriptions can't buy from. Azure OpenAI is sold by Microsoft directly, so it runs on your credits.
-- **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, so it's small, but check current prices on the Azure OpenAI pricing page. The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
+- **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, and an answer in the chat about as much, so it's small, but check current prices on the Azure OpenAI pricing page. The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
 - **No keys.** Key sign-in is turned off on the resource. The app signs in with its managed identity (role *Cognitive Services OpenAI User*, only allowed to call models); provisioning gives you the same role, for local runs.
 - **US only:** the deployments are *Data Zone Standard*, so requests are processed inside the US data zone.
 
-**Use it locally:** put `AZURE_OPENAI_ENDPOINT` from `azd env get-value AZURE_OPENAI_ENDPOINT` into `.env`, make sure `az login` is current, and restart `npm run dev`. The `started` log line then shows `planner: gpt-5.5` instead of `off`. A new role can take a few minutes to apply; until then generating answers 502 and the log shows a 401 from Azure OpenAI.
+**Use it locally:** put `AZURE_OPENAI_ENDPOINT` from `azd env get-value AZURE_OPENAI_ENDPOINT` into `.env`, make sure `az login` is current, and restart `npm run dev`. The `started` log line then shows `planner: gpt-5.5` and `coach: gpt-5.5` instead of `off`. A new role can take a few minutes to apply; until then generating answers 502 and the log shows a 401 from Azure OpenAI.
 
 The app logs `week planned` (with the model and how long it took) for each week written, and `week plan failed; the next tick retries` when the planner can't be reached.
 
@@ -447,13 +468,17 @@ src/
                         cards.ts: the test card
   pact/                 model.ts: the pact shape and its validation
   card/                 card.ts: fills the morning_card template; service.ts: whose card is due on each tick, test sends
+  checkin/              model.ts: a check-in; service.ts: the Done / Swap / Excuse rules
+  chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
+                        coach.ts: GPT-5.5 answers questions from the pact's facts
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
                         service.ts: generate, save edits, fill in missing weeks on each tick
-  work/                 handlers.ts: what to do with an inbox / outbox item  ← add business logic here
+  work/                 handlers.ts: what to do with an inbox / outbox item (sends templates and text replies)
                         runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
   whatsapp/             Graph API client (retry/backoff), webhook types, signature check
-  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans): memory | Cosmos DB
-web/                    setup.html: the pact setup page (plain HTML + script, served at /setup)
+  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins): memory | Cosmos DB
+web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
+                        privacy.html: the privacy policy Meta asks for (served at /privacy)
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

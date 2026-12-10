@@ -89,6 +89,14 @@ describe('pact routes', () => {
     expect(res.body.match(/<title>([^<]*)<\/title>/)![1]).not.toMatch(/whatsapp/i);
   });
 
+  it('serves the privacy policy without an API key', async () => {
+    const res = await app.inject({ method: 'GET', url: '/privacy' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.body).toContain('Privacy policy');
+    expect(res.body.match(/<title>([^<]*)<\/title>/)![1]).not.toMatch(/whatsapp/i);
+  });
+
   it('requires the API key', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/pacts' })).statusCode).toBe(401);
     expect((await app.inject({ method: 'POST', url: '/api/pacts', payload: input(), headers: { 'x-api-key': 'wrong' } })).statusCode).toBe(401);

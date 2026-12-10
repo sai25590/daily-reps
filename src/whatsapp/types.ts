@@ -58,13 +58,15 @@ export type InboundEvent =
       payload?: string;
     };
 
-/** Request placed on the outbound queue. */
-export interface OutboundNotification {
+/**
+ * Request placed on the outbound queue: a template (allowed any time), or plain text (a reply, only
+ * allowed within 24 hours of the person's last message to the number).
+ */
+export type OutboundNotification = {
   requestId: string;
   to: string;
-  template: TemplateMessage;
   reference?: string;
-}
+} & ({ template: TemplateMessage; text?: never } | { text: string; template?: never });
 
 export interface TemplateMessage {
   name: string;

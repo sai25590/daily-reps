@@ -1,6 +1,6 @@
 import { DAYS, type Day, type Member, type Pact, type Slot } from '../pact/model';
 import type { PlannedDay } from '../plan/model';
-import type { OutboundNotification } from '../whatsapp/types';
+import type { OutboundNotification, TemplateMessage } from '../whatsapp/types';
 
 /**
  * The morning card: a Meta "Utility" template, approved in WhatsApp Manager before it can be sent
@@ -31,11 +31,26 @@ const KIND: Record<Slot, string> = {
   optional: 'an optional day',
 };
 
-// Meta refuses a variable with a line break, a tab or more than 4 spaces in a row, or an empty one,
-// and the whole body must stay under 1024 characters once the variables are filled in.
+/** On the optional day a member swapped a required day to, the card carries the swapped workout. */
+export const SWAPPED_KIND = 'your swapped workout day';
+
+/** The approved template body, word for word (README 1.1): used to work out how much room {{5}} has. */
+export const CARD_BODY =
+  'Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about {{4}} minutes.\n\n' +
+  'Planned exercises: {{5}}\n\n' +
+  'Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.';
+
+// Meta refuses the send if the body is over 1024 characters once the variables are filled in.
+const BODY_LIMIT = 1024;
+const FIXED_LENGTH = CARD_BODY.replace(/\{\{\d\}\}/g, '').length;
+const SAFETY = 8;
+
+// Meta refuses a variable with a line break, a tab or more than 4 spaces in a row, or an empty one.
+const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+
 function param(text: string, max: number, fallback: string): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  const out = flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+  const f = flat(text);
+  const out = f.length > max ? `${f.slice(0, max - 1).trimEnd()}…` : f;
   return out || fallback;
 }
 
@@ -43,10 +58,41 @@ export function dayOf(date: string): Day {
   return DAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
 }
 
-/** The exercises on one line, then the day's notes. */
+/** The exercises on one line, then the day's notes: the whole thing, uncut. */
 export function workoutLine(day: PlannedDay): string {
-  const list = day.exercises.map((e) => (e.detail ? `${e.name}: ${e.detail}` : e.name)).join(' · ');
-  return [list, day.notes].filter(Boolean).join(' — ');
+  const list = day.exercises.map((e) => flat(e.detail ? `${e.name}: ${e.detail}` : e.name)).join(' · ');
+  return [list, flat(day.notes)].filter(Boolean).join(' — ');
+}
+
+/**
+ * The exercises and notes in at most `room` characters. Exercises come first and are kept whole while
+ * they fit. The notes then fill what's left a whole sentence at a time, and are left out rather than
+ * cut mid-word. The full text is always on the setup page.
+ */
+export function fitWorkoutLine(day: PlannedDay, room: number): string {
+  const whole = workoutLine(day);
+  if (whole.length <= room) return whole;
+
+  const items = day.exercises.map((e) => flat(e.detail ? `${e.name}: ${e.detail}` : e.name)).filter(Boolean);
+  let list = '';
+  for (const [i, item] of items.entries()) {
+    const next = list ? `${list} · ${item}` : item;
+    const tail = i < items.length - 1 ? ' · …' : '';
+    if (next.length + tail.length > room) {
+      if (!list) return param(item, room, '');
+      return `${list} · …`;
+    }
+    list = next;
+  }
+
+  let out = list;
+  const sentences = flat(day.notes).match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g)?.map((s) => s.trim()) ?? [];
+  for (const s of sentences) {
+    const next = out ? `${out}${out === list ? ' — ' : ' '}${s}` : s;
+    if (next.length > room) break;
+    out = next;
+  }
+  return out;
 }
 
 /** Whether a member gets a card today: required days always, optional days only if the plan has something on them. */
@@ -65,9 +111,11 @@ export function buildCard(
   date: string,
   day: PlannedDay,
   id: string,
-): OutboundNotification {
-  const slot = pact.week[dayOf(date)].slot;
+  kind: string = KIND[pact.week[dayOf(date)].slot],
+): OutboundNotification & { template: TemplateMessage } {
   const text = (t: string) => ({ type: 'text', text: t });
+  const first = [param(member.name, 40, 'there'), kind, param(day.title, 80, 'Today'), String(day.minutes)];
+  const room = BODY_LIMIT - SAFETY - FIXED_LENGTH - first.reduce((n, t) => n + t.length, 0);
   return {
     requestId: id,
     to: member.phone,
@@ -78,13 +126,7 @@ export function buildCard(
       components: [
         {
           type: 'body',
-          parameters: [
-            text(param(member.name, 40, 'there')),
-            text(KIND[slot]),
-            text(param(day.title, 80, 'Today')),
-            text(String(day.minutes)),
-            text(param(workoutLine(day), 560, 'Your choice today.')),
-          ],
+          parameters: [...first, fitWorkoutLine(day, room) || 'Your choice today.'].map(text),
         },
         ...CARD_BUTTONS.map((b, i) => ({
           type: 'button',
