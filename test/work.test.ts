@@ -10,7 +10,7 @@ function setup(sendTemplate: () => Promise<string> = async () => 'wamid.1') {
   let clock = new Date('2026-12-07T06:30:00Z');
   const now = () => clock;
   const store = new MemoryStore(now);
-  const whatsapp = { sendTemplate: vi.fn(sendTemplate) };
+  const whatsapp = { sendTemplate: vi.fn(sendTemplate), sendText: vi.fn(async () => 'wamid.t') };
   const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger: silentLogger }), silentLogger, {
     now,
     maxAttempts: 3,

@@ -1,3 +1,4 @@
+import type { Conversation } from '../chat/conversation';
 import type { Logger } from '../logger';
 import { maskPhone } from '../logger';
 import type { Store } from '../store/types';
@@ -9,8 +10,10 @@ const OPT_IN = /^\s*(start|subscribe|opt[\s-]?in)\s*$/i;
 
 export interface HandlerDeps {
   store: Store;
-  whatsapp: Pick<WhatsAppClient, 'sendTemplate'>;
+  whatsapp: Pick<WhatsAppClient, 'sendTemplate' | 'sendText'>;
   logger: Logger;
+  /** Check-ins, help and questions. Without it, incoming messages are only logged. */
+  conversation?: () => Pick<Conversation, 'handle'>;
 }
 
 /** What to do with one item from each box. Throw RetryableError (or any error) to retry later, PermanentError to give up. */
@@ -19,16 +22,17 @@ export interface Handlers {
   inbox(e: InboundEvent): Promise<void>;
 }
 
-export function createHandlers({ store, whatsapp, logger }: HandlerDeps): Handlers {
+export function createHandlers({ store, whatsapp, logger, conversation }: HandlerDeps): Handlers {
   async function handleOutbound(n: OutboundNotification) {
-    const log = logger.child({ requestId: n.requestId, to: maskPhone(n.to), template: n.template.name });
+    const kind = n.template ? n.template.name : 'text';
+    const log = logger.child({ requestId: n.requestId, to: maskPhone(n.to), template: kind });
     if (await store.isOptedOut(n.to)) {
       log.info('recipient opted out; skipping');
       return;
     }
     // Throws RetryableError (try again at the next sweep) or PermanentError (give up).
-    const wamid = await whatsapp.sendTemplate(n.to, n.template);
-    await store.recordSent({ wamid, to: n.to, requestId: n.requestId, template: n.template.name, reference: n.reference });
+    const wamid = n.template ? await whatsapp.sendTemplate(n.to, n.template) : await whatsapp.sendText(n.to, n.text);
+    await store.recordSent({ wamid, to: n.to, requestId: n.requestId, template: kind, reference: n.reference });
     log.info({ wamid }, 'notification sent');
   }
 
@@ -49,8 +53,9 @@ export function createHandlers({ store, whatsapp, logger }: HandlerDeps): Handle
       await store.setOptOut(e.from, false);
       logger.info({ from: maskPhone(e.from) }, 'contact opted in');
     } else {
-      // Extension point: check-ins (the morning card's Done / Swap / Excuse) are handled here next.
       logger.info({ from: maskPhone(e.from), type: e.type, payload: e.payload, messageId: e.messageId }, 'inbound message received');
+      // A failure here is retried; replies have ids per message, so nobody gets the same answer twice.
+      await conversation?.().handle(e);
     }
   }
 

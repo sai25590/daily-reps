@@ -3,10 +3,13 @@ import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
 import { CardService } from './card/service';
+import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
+import { Conversation } from './chat/conversation';
+import { CheckInService } from './checkin/service';
 import { loadConfig } from './config';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
-import { GptPlanner, unconfiguredPlanner, type Planner } from './plan/planner';
+import { GptPlanner, unconfiguredPlanner } from './plan/planner';
 import { PlanService } from './plan/service';
 import { MemoryStore } from './store/memory';
 import type { Store } from './store/types';
@@ -29,15 +32,20 @@ async function main() {
     phoneNumberId: config.WHATSAPP_PHONE_NUMBER_ID,
     accessToken: config.WHATSAPP_ACCESS_TOKEN,
   });
-  const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger }), logger);
+  const openai = createOpenAI(config);
+  const coach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL) : unconfiguredCoach;
+  // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
+  let conversation: Conversation | undefined;
+  const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger, conversation: () => conversation! }), logger);
+  conversation = new Conversation(store, new CheckInService(store), coach, (id, n) => runner.submit('outbox', id, n), logger);
 
-  const plans = new PlanService(store, createPlanner(config), logger);
+  const plans = new PlanService(store, openai ? new GptPlanner(openai, config.PLANNER_MODEL) : unconfiguredPlanner, logger);
 
   const cards = new CardService(store, runner, { name: config.MORNING_CARD_TEMPLATE, language: config.TEMPLATE_LANGUAGE }, logger);
 
   const app = buildServer({ config, runner, store, plans, cards, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
-  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off' }, 'started');
+  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off' }, 'started');
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down');
@@ -53,14 +61,14 @@ async function main() {
   process.once('SIGINT', () => void shutdown('SIGINT'));
 }
 
-function createPlanner(config: ReturnType<typeof loadConfig>): Planner {
-  if (!config.AZURE_OPENAI_ENDPOINT) return unconfiguredPlanner;
-  const client = new OpenAI({
+/** Azure OpenAI, used by the weekly planner and the chat coach. Undefined when no endpoint is set. */
+function createOpenAI(config: ReturnType<typeof loadConfig>): OpenAI | undefined {
+  if (!config.AZURE_OPENAI_ENDPOINT) return undefined;
+  return new OpenAI({
     // Keyless: a Microsoft Entra token from the managed identity in Azure, or `az login` locally.
     apiKey: getBearerTokenProvider(new DefaultAzureCredential(), 'https://ai.azure.com/.default'),
     baseURL: new URL('openai/v1/', config.AZURE_OPENAI_ENDPOINT.replace(/\/?$/, '/')).toString(),
   });
-  return new GptPlanner(client, config.PLANNER_MODEL);
 }
 
 main().catch((err) => {

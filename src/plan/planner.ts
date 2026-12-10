@@ -52,7 +52,8 @@ Rules:
 - Respect the group's notes on equipment, space, injuries and goals. Only use equipment the notes mention; with no notes, use bodyweight only.
 - Fit each day in its time. Include a short warm-up on workout and challenge days.
 - Make this week clearly different from the recent weeks you are shown (different exercises, structure or focus) while still building on them.
-- For each exercise give sets and reps or time, and one short cue in "detail". Use "notes" for an easier and a harder version.
+- For each exercise give sets and reps or time, and one short cue, in "detail" (under 80 characters).
+- Use "notes" for an easier and a harder version, in one or two short sentences (under 200 characters in all). The whole day is sent as one phone message with little room, so be brief.
 - Keep titles short (under 40 characters). Write plainly; no emoji.`;
 
 type ParseClient = { responses: Pick<OpenAI['responses'], 'parse'> };

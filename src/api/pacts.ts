@@ -9,6 +9,7 @@ import type { ApiDeps } from './server';
 
 // web/setup.html sits at the project root, next to src/ and dist/ (the Dockerfile copies it).
 const SETUP_PAGE = join(__dirname, '..', '..', 'web', 'setup.html');
+const PRIVACY_PAGE = join(__dirname, '..', '..', 'web', 'privacy.html');
 
 export function issues(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
@@ -38,6 +39,17 @@ export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiD
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
       )
       .send(page);
+  });
+
+  // Public: Meta asks for a privacy policy URL before the app can be published (README 1).
+  let privacy: string | undefined;
+  app.get('/privacy', async (_req, reply) => {
+    privacy ??= readFileSync(PRIVACY_PAGE, 'utf8');
+    return reply
+      .type('text/html; charset=utf-8')
+      .header('Cache-Control', 'public, max-age=3600')
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+      .send(privacy);
   });
 
   const requireKey = requireApiKey(config.API_KEY);

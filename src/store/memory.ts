@@ -1,3 +1,4 @@
+import type { CheckIn } from '../checkin/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
@@ -10,6 +11,7 @@ export class MemoryStore implements Store {
   readonly work: Record<Box, Map<string, WorkItem>> = { inbox: new Map(), outbox: new Map() };
   readonly pacts = new Map<string, StoredPact>();
   readonly plans = new Map<string, StoredWeekPlan>();
+  readonly checkIns = new Map<string, CheckIn>();
   private versions = 0;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -130,5 +132,17 @@ export class MemoryStore implements Store {
   async recordInbound(phone: string, at: string): Promise<void> {
     const c = this.contacts.get(phone) ?? { id: phone, optedOut: false };
     this.contacts.set(phone, { ...c, lastInboundAt: at });
+  }
+
+  async getContact(phone: string) {
+    return this.contacts.get(phone);
+  }
+
+  async putCheckIn(c: CheckIn): Promise<void> {
+    this.checkIns.set(c.id, c);
+  }
+
+  async listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]> {
+    return [...this.checkIns.values()].filter((c) => c.pactId === pactId && c.weekStart === weekStart).sort((a, b) => a.date.localeCompare(b.date));
   }
 }

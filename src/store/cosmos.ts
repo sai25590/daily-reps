@@ -1,12 +1,13 @@
 import { CosmosClient, type Container } from '@azure/cosmos';
 import type { TokenCredential } from '@azure/identity';
+import type { CheckIn } from '../checkin/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /**
- * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts` and `plans`,
+ * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts`, `plans` and `checkins`,
  * all partitioned on /id. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
@@ -15,6 +16,7 @@ export class CosmosStore implements Store {
   private readonly work: Record<Box, Container>;
   private readonly pacts: Container;
   private readonly plans: Container;
+  private readonly checkIns: Container;
 
   constructor(endpoint: string, database: string, credential: TokenCredential) {
     const db = new CosmosClient({ endpoint, aadCredentials: credential }).database(database);
@@ -23,6 +25,7 @@ export class CosmosStore implements Store {
     this.work = { inbox: db.container('inbox'), outbox: db.container('outbox') };
     this.pacts = db.container('pacts');
     this.plans = db.container('plans');
+    this.checkIns = db.container('checkins');
   }
 
   async getPlan(id: string): Promise<StoredWeekPlan | undefined> {
@@ -195,6 +198,30 @@ export class CosmosStore implements Store {
 
   recordInbound(phone: string, at: string): Promise<void> {
     return mutate<ContactRecord>(this.contacts, phone, { id: phone, optedOut: false }, (c) => ({ ...c, lastInboundAt: at }));
+  }
+
+  async getContact(phone: string): Promise<ContactRecord | undefined> {
+    const { resource } = await this.contacts.item(phone, phone).read<ContactRecord>();
+    return resource;
+  }
+
+  async putCheckIn(c: CheckIn): Promise<void> {
+    await this.checkIns.items.upsert(c);
+  }
+
+  async listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]> {
+    const { resources } = await this.checkIns.items
+      .query<CheckIn>({
+        query: 'SELECT * FROM c WHERE c.pactId = @pact AND c.weekStart = @week ORDER BY c.date',
+        parameters: [
+          { name: '@pact', value: pactId },
+          { name: '@week', value: weekStart },
+        ],
+      })
+      .fetchAll();
+    return resources.map(({ id, pactId, memberId, date, weekStart, status, swappedTo, at, via, messageId }) => ({
+      id, pactId, memberId, date, weekStart, status, at, via, messageId, ...(swappedTo ? { swappedTo } : {}),
+    }));
   }
 }
 

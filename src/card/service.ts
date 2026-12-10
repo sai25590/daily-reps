@@ -4,12 +4,12 @@ import type { Pact } from '../pact/model';
 import { localDate, mondayOf, planId } from '../plan/model';
 import type { Store } from '../store/types';
 import type { WorkRunner } from '../work/runner';
-import { buildCard, cardId, dayOf, wantsCard, type CardTemplate } from './card';
+import { buildCard, cardId, dayOf, SWAPPED_KIND, wantsCard, type CardTemplate } from './card';
 
 /** A card not sent by this local time (the app was down, or the plan was missing) is skipped for the day. */
 export const CARD_CUTOFF = '20:00';
 
-type CardStore = Pick<Store, 'listPacts' | 'getPlan' | 'isOptedOut'>;
+type CardStore = Pick<Store, 'listPacts' | 'getPlan' | 'isOptedOut' | 'listCheckIns' | 'getWork'>;
 type CardRunner = Pick<WorkRunner, 'submit' | 'submitAndWait'>;
 
 export type TestResult =
@@ -52,11 +52,19 @@ export class CardService {
           this.logger.warn({ pact: pact.id, member: member.id, date }, 'no plan for this week yet; the card waits for the next tick');
           continue;
         }
-        const day = plan.days[dayOf(date)];
-        if (!wantsCard(pact.week[dayOf(date)].slot, day)) continue;
-
         const id = cardId(pact.id, member.id, date);
-        if (await this.runner.submit('outbox', id, buildCard(this.template, pact, member, date, day, id))) {
+        if (await this.store.getWork('outbox', id)) continue; // sent already: skip the lookups below
+
+        const week = await this.store.listCheckIns(pact.id, mondayOf(date));
+        const mine = week.filter((c) => c.memberId === member.id);
+        if (mine.some((c) => c.date === date)) continue; // they've already checked in for today
+        // A workout swapped to today replaces whatever the plan had for this optional day.
+        const swapped = mine.find((c) => c.status === 'swapped' && c.swappedTo === date);
+        const day = plan.days[dayOf(swapped ? swapped.date : date)];
+        if (!swapped && !wantsCard(pact.week[dayOf(date)].slot, day)) continue;
+
+        const card = buildCard(this.template, pact, member, date, day, id, swapped ? SWAPPED_KIND : undefined);
+        if (await this.runner.submit('outbox', id, card)) {
           result.queued++;
           this.logger.info({ pact: pact.id, member: member.id, date }, 'morning card queued');
         }
