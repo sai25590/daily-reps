@@ -35,7 +35,7 @@ The **Client token** under App settings → Advanced is not used by this project
 **While the app is unpublished**, Meta only delivers the test webhooks you trigger from the dashboard. Real replies (button taps, check-ins, questions, `STOP`/`START`) and delivery statuses (sent → delivered → read) only start arriving after you **publish** the app. Sending works either way, which is why morning cards arrive but taps get no answer until then. To publish:
 1. **App settings → Basic:** set **Privacy policy URL** to `<API_URL>/privacy` (`azd env get-value API_URL`). The app serves that page itself (`web/privacy.html`); read it and change anything that isn't true for your pact. Also add an **App icon** (1024 × 1024) and pick a **Category** (for example *Health and fitness*), then **Save changes**.
 2. At the top of the dashboard, switch **App mode** from *Development* to **Live** (on newer dashboards: **Publish**). Meta lists anything still missing.
-3. Check the webhook still points at Azure (3.4) and is subscribed to **messages**, then tap a button on a card: you should get an answer within seconds.
+3. Check the webhook points at Azure, is subscribed to **messages**, and that the WhatsApp Business Account is linked to the app (3.4, steps 1 and 4). Then tap a button on a card: you should get an answer within seconds.
 
 ### 1.1 The morning card template
 
@@ -319,6 +319,15 @@ To redeploy after a code change, push to `main` (section 4) or run `azd deploy`.
    - `azd` not recognized: the terminal has an older PATH than Windows. Quit VS Code completely and start it again. If that isn't enough, sign out of Windows and back in.
    - Don't run `$apiKey` on its own: that prints the key. `$apiKey.Length` shows that it's set without showing it.
 3. To check that webhooks arrive, click **Test** on `messages` in Meta, then look at the logs: `az containerapp logs show -n <ca-api-name> -g rg-daily-reps-dev --follow`.
+4. **Link the WhatsApp Business Account to the app.** The Callback URL says *where* events go, but Meta only sends a WhatsApp Business Account's events to apps it is linked to. The dashboard's **Test** button skips this check, so it can pass while real messages, taps and delivery statuses never arrive. Sending works either way, so a missing link looks like "cards arrive, taps get no answer, the log has no `webhook events saved`". To check and fix it, use the WhatsApp Business Account ID (API Setup, *Messaging account ID* under the test number; not a secret) and your permanent token from `.env`:
+   ```powershell
+   $waba  = '<WhatsApp Business Account ID>'
+   $token = (Select-String -Path .env -Pattern '^WHATSAPP_ACCESS_TOKEN=(.*)').Matches[0].Groups[1].Value   # not printed
+   $url   = "https://graph.facebook.com/v23.0/$waba/subscribed_apps?access_token=$token"
+   (Invoke-RestMethod $url).data.whatsapp_business_api_data.name   # is daily-reps listed?
+   Invoke-RestMethod -Method Post $url                              # if not: link it → success : True
+   ```
+   Once linked, a tap on a morning card shows `webhook events saved`, then `check-in`, in the log within seconds. You do this once per WhatsApp Business Account (again if you move to a real number on another account).
 
 ### 3.5 Where to see the logs
 
