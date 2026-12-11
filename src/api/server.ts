@@ -6,6 +6,7 @@ import type { PlanService } from '../plan/service';
 import type { Store } from '../store/types';
 import type { WorkRunner } from '../work/runner';
 import { registerCardRoutes } from './cards';
+import { registerIconRoutes } from './icons';
 import { registerInternalRoutes } from './internal';
 import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
@@ -49,6 +50,7 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerWebhookRoutes(app, deps);
   registerNotificationRoutes(app, deps);
   registerInternalRoutes(app, deps);
+  registerIconRoutes(app);
   registerPactRoutes(app, deps);
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
