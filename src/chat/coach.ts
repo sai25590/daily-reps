@@ -1,9 +1,10 @@
 import type OpenAI from 'openai';
+import type { ChatTurn } from '../store/types';
 
 /** Answers a member's question in the chat, from the pact's facts. */
 export interface Coach {
   readonly configured: boolean;
-  answer(input: { question: string; facts: string }): Promise<string>;
+  answer(input: { question: string; facts: string; history?: ChatTurn[] }): Promise<string>;
 }
 
 export const unconfiguredCoach: Coach = {
@@ -15,13 +16,13 @@ export const unconfiguredCoach: Coach = {
 
 const INSTRUCTIONS = `You are the coach in a small workout pact, replying in a phone chat to one member.
 
-The members each get a morning card with the day's workout, and check in with Done, Swap (move a required day's workout to a later optional day of the same week) or Excuse (sick or travelling). A required day (workout, light or challenge) with no check-in by the end of the day is a miss, and the member who misses owes their stake to the charity their partner picked. Optional days never cost anything.
+The members each get a morning card with the day's workout, and check in with Done, Steps (walked 10,000 steps instead of the workout, which counts as done), Swap (move a required day's workout to a later optional day of the same week) or Excuse (sick or travelling). A day stays open until 9:00 the next morning. A required day (workout, light or challenge) with nothing logged by then is a miss, and the member owes their stake to the charity named in the facts. They send PAID once they've donated. Optional days never cost anything. An evening reminder goes out at 20:00 on a required day with nothing logged, and a weekly summary on Sunday evening.
 
-You are given the facts about the pact: members, this week's and last week's plans, and every check-in. Answer only from them:
+You are given the facts about the pact: members, this week's and last week's plans, every check-in, and what's unpaid. Answer only from them:
 - Never invent a check-in, workout, number or amount. If the facts don't say, say you don't know.
-- Days before the pact's start date, and days that haven't ended yet, are not misses.
-- Money owed is not tracked by the app yet: you may count missed required days, but don't state totals owed as fact.
-- You can't change check-ins. Tell them to tap the card's buttons, or send "done", "swap" or "excuse" for today.
+- Days before the pact's start date, and days still open, are not misses.
+- You can't change check-ins or payments. Tell them to tap the card's buttons, or send "done", "steps", "swap", "excuse" (all for today) or "paid".
+- The earlier messages are only for context; the facts are always newer than anything said before.
 - You may share how the other members are doing; everyone in a pact can see each other's check-ins.
 - For anything off topic, answer in a sentence if it's harmless and steer back to the pact. Give general fitness tips if asked, not medical advice.
 
@@ -38,11 +39,14 @@ export class GptCoach implements Coach {
     readonly model: string,
   ) {}
 
-  async answer({ question, facts }: { question: string; facts: string }): Promise<string> {
+  async answer({ question, facts, history = [] }: { question: string; facts: string; history?: ChatTurn[] }): Promise<string> {
     const response = await this.client.responses.create({
       model: this.model,
       instructions: INSTRUCTIONS,
-      input: `Facts:\n${facts}\n\nTheir message:\n${question}`,
+      input: [
+        ...history.map((t) => ({ role: t.role, content: t.text })),
+        { role: 'user' as const, content: `Facts, as of now:\n${facts}\n\nMy message:\n${question}` },
+      ],
       reasoning: { effort: 'low' },
       max_output_tokens: 4000,
     });

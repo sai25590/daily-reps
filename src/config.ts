@@ -24,6 +24,10 @@ const schema = z
 
     // The morning card template, as named and approved in WhatsApp Manager (README 1.1).
     MORNING_CARD_TEMPLATE: z.string().trim().min(1).default('morning_card'),
+    // Templates for messages the app starts outside the 24-hour window (README 1.2). Inside it, plain text is sent.
+    PARTNER_UPDATE_TEMPLATE: z.string().trim().min(1).default('partner_update'),
+    EVENING_REMINDER_TEMPLATE: z.string().trim().min(1).default('evening_reminder'),
+    WEEKLY_SUMMARY_TEMPLATE: z.string().trim().min(1).default('weekly_summary'),
     // The language the templates were approved in: "en" is English, "en_US" is English (US).
     TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),
 

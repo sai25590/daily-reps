@@ -1,4 +1,5 @@
-import { DAYS, type Day, type Member, type Pact, type Slot } from '../pact/model';
+import { dayOf } from '../checkin/model';
+import type { Member, Pact, Slot } from '../pact/model';
 import type { PlannedDay } from '../plan/model';
 import type { OutboundNotification, TemplateMessage } from '../whatsapp/types';
 
@@ -46,17 +47,16 @@ const FIXED_LENGTH = CARD_BODY.replace(/\{\{\d\}\}/g, '').length;
 const SAFETY = 8;
 
 // Meta refuses a variable with a line break, a tab or more than 4 spaces in a row, or an empty one.
-const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+export const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-function param(text: string, max: number, fallback: string): string {
+/** One template variable: on one line, at most `max` characters (cut with …), never empty. */
+export function param(text: string, max: number, fallback: string): string {
   const f = flat(text);
   const out = f.length > max ? `${f.slice(0, max - 1).trimEnd()}…` : f;
   return out || fallback;
 }
 
-export function dayOf(date: string): Day {
-  return DAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
-}
+export { dayOf } from '../checkin/model';
 
 /** The exercises on one line, then the day's notes: the whole thing, uncut. */
 export function workoutLine(day: PlannedDay): string {

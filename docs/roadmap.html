@@ -122,7 +122,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps roadmap: the pact</h1>
-<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: an AI planner (GPT-5.5 on Azure OpenAI) writes each week's workouts fresh, and you can edit them on the page. Morning cards, check-ins and questions in the chat are built too. The rest of the pact (reminders, the ledger, summaries) is a proposal for review and not built yet.</p>
+<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: an AI planner (GPT-5.5 on Azure OpenAI) writes each week's workouts fresh, and you can edit them on the page. Morning cards, check-ins and questions in the chat are built too. So are reminders, the ledger, Sunday summaries and the 10,000-steps option. What's left (pause, text commands like STATUS, the challenge-day phase) is a proposal for review.</p>
 <nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Features</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
@@ -186,12 +186,14 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <li><b>Morning card (built).</b> Today's workout with Done, Swap and Excuse buttons, at a time each person picks, from the pact's start date. One Utility template, <code>morning_card</code>, for every day; optional days get a card only if the plan has exercises. A test card can be sent from the setup page. The exercise line uses all the room Meta allows and cuts the notes at a whole sentence.</li>
 <li><b>Check-ins (built).</b> Done, Swap and Excuse from the card's buttons, or typed as a word, recorded per member and day in the Cosmos <code>checkins</code> container and answered at once with the week's progress. Swap moves a required day to the next free optional day of the week, whose card then carries the workout.</li>
 <li><b>Questions in the chat (built).</b> Any other message goes to GPT-5.5 with the pact's plans and check-ins, so "summarize my week" or "how did my partners do?" gets an answer from the real data. HELP lists the commands.</li>
-<li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds. Built for partners who wrote to the number in the last 24 hours; the rest need a Utility template.</li>
-<li><b>Evening reminder.</b> 8 pm local, only on a required day with no check-in yet.</li>
+<li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds. (built) As text inside the 24-hour window, else the <code>partner_update</code> template.</li>
+<li><b>Evening reminder (built).</b> 8 pm local, only on a required day with no check-in yet, with Done, Walked 10k and Excuse buttons.</li>
+<li><b>10,000 steps (built).</b> Walking 10,000 steps instead of the workout counts as done: send "steps", or tap Walked 10k on the reminder.</li>
 <li><b>Pause.</b> Covers a long trip. (Excused days are built, with check-ins.)</li>
-<li><b>Misses and the ledger.</b> The day closes at local midnight; late check-ins count until 9 am. Then an IOU is recorded. PAID settles it; the partner confirms.</li>
+<li><b>Misses and the ledger (built).</b> A day stays open until 9 am the next morning; then a required day with nothing logged is a miss and an IOU is recorded. PAID settles it. (Partner confirmation isn't built.)</li>
 <li><b>Text commands.</b> STATUS (this week, streak, IOUs), HELP, PAUSE, STOP.</li>
-<li><b>Sunday summary</b> with next week's plan (already written by the AI planner, see above).</li>
+<li><b>Sunday summary (built)</b> with next week's plan (already written by the AI planner, see above).</li>
+<li><b>Chat memory (built).</b> The coach remembers the last 3 questions and answers from the past 12 hours.</li>
 </ul></div>
 <div class="card"><h3>Phase 2: challenge day</h3><p class="tag">GPT-5-mini on Azure OpenAI, from credits, a few cents a year.</p><ul>
 <li><b>Free-form results.</b> "plank 1:35, then 22 push-ups, knees after 15" becomes plank 95 s and push-ups 22 (15 full).</li>

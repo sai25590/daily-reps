@@ -12,7 +12,7 @@ import { extractEvents } from '../src/whatsapp/types';
 import type { TemplateMessage } from '../src/whatsapp/types';
 import { createHandlers } from '../src/work/handlers';
 import { WorkRunner } from '../src/work/runner';
-import { silentLogger, testConfig } from './helpers';
+import { noRoutine, silentLogger, testConfig } from './helpers';
 
 const TEMPLATE = { name: 'morning_card', language: 'en' };
 
@@ -247,7 +247,7 @@ describe('test card route', () => {
     const s = await setup(at);
     const server = buildServer({
       config: testConfig, runner: s.runner, store: s.store,
-      plans: new PlanService(s.store, unconfiguredPlanner, silentLogger), cards: s.cards, logger: silentLogger,
+      plans: new PlanService(s.store, unconfiguredPlanner, silentLogger), cards: s.cards, routine: noRoutine, logger: silentLogger,
     });
     return { ...s, server };
   }

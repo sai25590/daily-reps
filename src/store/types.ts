@@ -21,6 +21,14 @@ export interface ContactRecord {
   optedOut: boolean;
   optOutChangedAt?: string;
   lastInboundAt?: string;
+  /** The last few questions and the coach's answers, so a follow-up question makes sense. */
+  chat?: ChatTurn[];
+}
+
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+  at: string;
 }
 
 export type Box = 'inbox' | 'outbox';
@@ -77,11 +85,15 @@ export interface Store {
   setOptOut(phone: string, optedOut: boolean): Promise<void>;
   recordInbound(phone: string, at: string): Promise<void>;
   getContact(phone: string): Promise<ContactRecord | undefined>;
+  /** Replace the contact's chat history. */
+  saveChat(phone: string, chat: ChatTurn[]): Promise<void>;
 
   /** Create or replace the member's check-in for that day. */
   putCheckIn(c: CheckIn): Promise<void>;
   /** Every member's check-ins for one week of a pact (by the Monday of each member's day). */
   listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]>;
+  /** Every miss in a pact that isn't paid yet, oldest first. */
+  listOwed(pactId: string): Promise<CheckIn[]>;
 }
 
 /** Shared claim rule: pending, and either never tried or idle since `staleBefore`. */
