@@ -33,7 +33,7 @@ Everything below is in your app's dashboard at [developers.facebook.com](https:/
 The **Client token** under App settings → Advanced is not used by this project.
 
 **While the app is unpublished**, Meta only delivers the test webhooks you trigger from the dashboard. Real replies (button taps, check-ins, questions, `STOP`/`START`) and delivery statuses (sent → delivered → read) only start arriving after you **publish** the app. Sending works either way, which is why morning cards arrive but taps get no answer until then. To publish:
-1. **App settings → Basic:** set **Privacy policy URL** to `<API_URL>/privacy` (`azd env get-value API_URL`). The app serves that page itself (`web/privacy.html`); read it and change anything that isn't true for your pact. Also add an **App icon** (1024 × 1024) and pick a **Category** (for example *Health and fitness*), then **Save changes**.
+1. **App settings → Basic:** set **Privacy policy URL** to `<API_URL>/privacy` (`azd env get-value API_URL`). The app serves that page itself (`web/privacy.html`); read it and change anything that isn't true for your pact. Also add an **App icon** (1024 × 1024): upload `web/icons/app-icon-1024.png`, the app's own loop-and-check icon, with square corners because Meta rounds them itself. Then pick a **Category** (for example *Health and fitness*), then **Save changes**.
 2. At the top of the dashboard, switch **App mode** from *Development* to **Live** (on newer dashboards: **Publish**). Meta lists anything still missing.
 3. Check the webhook still points at Azure (3.4) and is subscribed to **messages**, then tap a button on a card: you should get an answer within seconds.
 
@@ -62,6 +62,8 @@ The same template serves every pact and member; what changes is the filling. `{{
 Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). All the exercises go in first; the notes then fill the rest a whole sentence at a time, and are left out rather than cut mid-word. A long exercise list is cut after the last exercise that fits, with `· …`. The full day is always on the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
+
+**Profile photo:** members see this picture next to every message from the app's number. In **WhatsApp Manager → Phone numbers**, open the number, go to its **Profile** tab and upload `web/icons/app-icon-1024.png`. The chat app crops it to a circle, and the loop sits well inside that circle.
 
 ## 2. Run locally
 
@@ -465,7 +467,7 @@ src/
   config.ts             zod-validated env
   api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick,
                         pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
-                        cards.ts: the test card
+                        cards.ts: the test card; icons.ts: /favicon.ico and /icons/*
   pact/                 model.ts: the pact shape and its validation
   card/                 card.ts: fills the morning_card template; service.ts: whose card is due on each tick, test sends
   checkin/              model.ts: a check-in; service.ts: the Done / Swap / Excuse rules
@@ -479,6 +481,9 @@ src/
   store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)
+  icons/                the app icon: icon.svg (page header and browser tab), favicon.ico, apple-touch-icon.png
+                        (phone home screen), app-icon-1024.png (Meta app icon, business profile photo).
+                        Served by src/api/icons.ts at /favicon.ico and /icons/<file>; only those four files
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

@@ -97,6 +97,19 @@ describe('pact routes', () => {
     expect(res.body.match(/<title>([^<]*)<\/title>/)![1]).not.toMatch(/whatsapp/i);
   });
 
+  it('serves the app icons without an API key, and nothing else from the icons folder', async () => {
+    const svg = await app.inject({ method: 'GET', url: '/icons/icon.svg' });
+    expect(svg.statusCode).toBe(200);
+    expect(svg.headers['content-type']).toContain('image/svg+xml');
+    const fav = await app.inject({ method: 'GET', url: '/favicon.ico' });
+    expect(fav.statusCode).toBe(200);
+    expect(fav.headers['content-type']).toContain('image/x-icon');
+    expect((await app.inject({ method: 'GET', url: '/icons/apple-touch-icon.png' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/icons/nope.png' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/icons/..%2F..%2Fpackage.json' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/setup' })).body).toContain('/icons/icon.svg');
+  });
+
   it('requires the API key', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/pacts' })).statusCode).toBe(401);
     expect((await app.inject({ method: 'POST', url: '/api/pacts', payload: input(), headers: { 'x-api-key': 'wrong' } })).statusCode).toBe(401);
