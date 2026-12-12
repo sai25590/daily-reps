@@ -172,7 +172,7 @@ describe('the daily routine', () => {
     const params = (toSai.template!.components![0] as { parameters: Array<{ text: string }> }).parameters.map((x) => x.text);
     expect(params).toEqual(['Sai', "You missed Wednesday 2026-12-09, so you owe $5 to Animal shelter. Send PAID once you've donated"]);
     const toRavi = sent.find((s) => s.requestId === 'miss:crew.sai.2026-12-09:ravi')!;
-    expect(toRavi.text).toBe('📣 Sai missed Wednesday 2026-12-09, so they owe $5 to Animal shelter');
+    expect(toRavi.text).toBe('📣 *Pact update*\n\nSai missed Wednesday 2026-12-09, so they owe $5 to Animal shelter');
   });
 
   it('holds nothing against a day with no plan, an optional day, or a day before the start', async () => {
@@ -195,9 +195,23 @@ describe('the daily routine', () => {
     const reminder = sent.find((s) => s.requestId === 'reminder:crew:sai:2026-12-10')!;
     expect(reminder.template?.name).toBe('evening_reminder');
     const [body, ...buttons] = reminder.template!.components! as Array<{ parameters: Array<{ text?: string; payload?: string }> }>;
-    expect(body!.parameters.map((x) => x.text)).toEqual(['Sai', "Thursday's workout: Title thu"]);
+    expect(body!.parameters.map((x) => x.text)).toEqual(['Sai', 'Thursday · Workout day: Title thu']);
     expect(buttons.map((b) => b.parameters[0]!.payload)).toEqual(['done:2026-12-10', 'steps:2026-12-10', 'excuse:2026-12-10']);
     expect(sent.some((s) => s.requestId === 'reminder:crew:ravi:2026-12-10')).toBe(false);
+  });
+
+  it('sends the reminder as a message with reply buttons to someone who wrote in the last 24 hours', async () => {
+    const { routine, sent, store } = await setup(pst('2026-12-10', '20:05'));
+    await store.recordInbound(SAI, pst('2026-12-10', '07:00'));
+    await routine.run();
+    const reminder = sent.find((s) => s.requestId === 'reminder:crew:sai:2026-12-10')!;
+    expect(reminder.template).toBeUndefined();
+    expect(reminder.text).toBe('⏰ *Evening reminder*\n\nYou haven\'t checked in yet for today:\n*Thursday · Workout day: Title thu*\n\nTap a button below, or send "swap". The day stays open until 09:00 tomorrow.');
+    expect(reminder.buttons).toEqual([
+      { id: 'done:2026-12-10', title: 'Done ✅' },
+      { id: 'steps:2026-12-10', title: 'Walked 10k 🚶' },
+      { id: 'excuse:2026-12-10', title: 'Excuse' },
+    ]);
   });
 
   it('sends the weekly summary on Sunday evening', async () => {
@@ -210,8 +224,8 @@ describe('the daily routine', () => {
     const toSai = sent.find((s) => s.requestId === 'summary:crew:sai:2026-12-07')!;
     const params = (toSai.template!.components![0] as { parameters: Array<{ text: string }> }).parameters.map((x) => x.text);
     expect(params[0]).toBe('Sai');
-    expect(params[1]).toBe('Sai 1 of 5 done (1 with steps), 4 missed ($20); Ravi 0 of 5 done, 5 missed ($25). Still unpaid: Sai $20, Ravi $25');
-    expect(params[2]).toBe('Mon Title mon · Tue Title tue · Wed Title wed · Thu Title thu · Fri Title fri · Sat Title sat · Sun Title sun');
+    expect(params[1]).toBe('▸ Sai: 1 of 5 done (1 with steps), 4 missed ($20)  ▸ Ravi: 0 of 5 done, 5 missed ($25)  ▸ Still unpaid: Sai $20, Ravi $25');
+    expect(params[2]).toBe('▸ Mon: Title mon  ▸ Tue: Title tue  ▸ Wed: Title wed  ▸ Thu: Title thu  ▸ Fri: Title fri  ▸ Sat: Title sat  ▸ Sun: Title sun');
     // Sai last wrote 32 hours earlier, outside the 24-hour window, so it's the template, not text.
     expect(toSai.text).toBeUndefined();
   });
@@ -287,7 +301,7 @@ describe('replies through the outbox', () => {
   it('sends text replies as text, once per incoming message', async () => {
     const store = new MemoryStore();
     await store.createPact(pact());
-    const whatsapp = { sendTemplate: vi.fn(async () => 'wamid.T'), sendText: vi.fn(async () => 'wamid.X') };
+    const whatsapp = { sendTemplate: vi.fn(async () => 'wamid.T'), sendText: vi.fn(async () => 'wamid.X'), sendButtons: vi.fn(async () => 'wamid.B') };
     let conversation: Conversation | undefined;
     const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger: silentLogger, conversation: () => conversation! }), silentLogger);
     const enqueue = (id: string, n: OutboundNotification) => runner.submit('outbox', id, n);

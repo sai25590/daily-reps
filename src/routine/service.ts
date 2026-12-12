@@ -119,16 +119,22 @@ export class RoutineService {
     if (!p) return 0;
     const swapped = swappedInto(mine, today);
     const day = p.days[dayOf(swapped ? swapped.date : today)];
-    const what = `${weekday(today)}'s ${swapped ? 'swapped workout' : pact.week[dayOf(today)].slot === 'light' ? 'light day' : pact.week[dayOf(today)].slot === 'challenge' ? 'challenge' : 'workout'}: ${day.title}`;
+    const kind = swapped ? 'Swapped workout' : { workout: 'Workout day', light: 'Light day', challenge: 'Challenge day', optional: 'Optional day' }[pact.week[dayOf(today)].slot];
+    const what = `${weekday(today)} · ${kind}: ${day.title}`;
 
+    // Template `evening_reminder` (README 1.2); as text (inside the 24-hour window) with the same buttons.
     await this.notifier.send(
       id,
       member,
-      `⏰ Hi ${member.name}, you haven't checked in for ${what} yet. Send "done" when you finish, "steps" if you walked 10,000 steps instead, or "excuse" if you're sick or travelling. The day stays open until ${DAY_CLOSES} tomorrow.`,
+      `⏰ *Evening reminder*\n\nYou haven't checked in yet for today:\n*${what}*\n\nTap a button below, or send "swap". The day stays open until ${DAY_CLOSES} tomorrow.`,
       {
         name: this.notifier.templates.eveningReminder,
         params: [param(member.name, 40, 'there'), param(what, 120, 'today')],
-        buttons: [`done:${today}`, `steps:${today}`, `excuse:${today}`],
+        buttons: [
+          { id: `done:${today}`, title: 'Done ✅' },
+          { id: `steps:${today}`, title: 'Walked 10k 🚶' },
+          { id: `excuse:${today}`, title: 'Excuse' },
+        ],
       },
     );
     this.logger.info({ pact: pact.id, member: member.id, date: today }, 'evening reminder queued');
@@ -151,18 +157,27 @@ export class RoutineService {
     const unpaid = pact.members
       .map((m) => ({ m, list: owed.filter((c) => c.memberId === m.id) }))
       .filter((x) => x.list.length)
-      .map((x) => `${x.m.name} ${totals(x.list)}`);
-    const thisWeek = `${lines.join('; ')}${unpaid.length ? `. Still unpaid: ${unpaid.join(', ')}` : ''}`;
-
+      .map((x) => ({ name: x.m.name, total: totals(x.list) }));
     const next = await plan(addDays(monday, 7));
-    const nextWeek = next
-      ? DAYS.map((d) => `${d[0]!.toUpperCase()}${d.slice(1)} ${short(next.days[d])}`).join(' · ')
-      : "the plan isn't written yet; it will be soon";
+    const days = next ? DAYS.map((d) => `${d[0]!.toUpperCase()}${d.slice(1)}: ${short(next.days[d])}`) : [];
+
+    // Template `weekly_summary` (README 1.2): a variable can't hold line breaks, so items are run together with ▸.
+    const bullets = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('  ');
+    const thisWeek = bullets([...lines, ...(unpaid.length ? [`Still unpaid: ${unpaid.map((u) => `${u.name} ${u.total}`).join(', ')}`] : [])]);
+    const nextWeek = days.length ? bullets(days) : "The plan isn't written yet; it will be soon.";
+    const list = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('\n');
+    const text = [
+      '📊 *Weekly summary*',
+      `*This week*\n${list(lines)}`,
+      ...(unpaid.length ? [`*Still unpaid*\n${list(unpaid.map((u) => `${u.name}: ${u.total}`))}`] : []),
+      `*Next week*\n${days.length ? list(days) : nextWeek}`,
+      'Ask me anything about it.',
+    ].join('\n\n');
 
     await this.notifier.send(
       id,
       member,
-      `📊 Weekly summary, ${member.name}\n\nThis week:\n${lines.map((l) => `- ${l}`).join('\n')}${unpaid.length ? `\n\nStill unpaid: ${unpaid.join(', ')}` : ''}\n\nNext week:\n${next ? DAYS.map((d) => `- ${d[0]!.toUpperCase()}${d.slice(1)}: ${short(next.days[d])}`).join('\n') : nextWeek}\n\nAsk me anything about it.`,
+      text,
       {
         name: this.notifier.templates.weeklySummary,
         params: [param(member.name, 40, 'there'), param(thisWeek, 450, 'nothing logged'), param(nextWeek, 350, 'not written yet')],
@@ -179,7 +194,7 @@ type PlanFn = (monday: string) => Promise<StoredWeekPlan | undefined>;
 const maxDate = (a: string, b: string) => (a > b ? a : b);
 const short = (d: PlannedDay) => (d.exercises.length ? d.title : 'rest');
 
-/** "Sai 4 of 5 done (1 with steps), 1 excused" for one member's week so far. */
+/** "Sai: 4 of 5 done (1 with steps), 1 excused" for one member's week so far. */
 export function memberWeek(pact: Pact, m: Member, monday: string, mine: CheckIn[], startsOn: string): string {
   const dates = DAYS.map((_, i) => addDays(monday, i)).filter((d) => d >= startsOn);
   const required = dates.filter((d) => isRequired(pact, d, mine));
@@ -193,5 +208,5 @@ export function memberWeek(pact: Pact, m: Member, monday: string, mine: CheckIn[
   if (excused) parts.push(`${excused} excused`);
   if (missed.length) parts.push(`${missed.length} missed (${totals(missed.map((d) => on(d)!))})`);
   if (bonus) parts.push(`${bonus} bonus`);
-  return `${m.name} ${parts.join(', ')}`;
+  return `${m.name}: ${parts.join(', ')}`;
 }

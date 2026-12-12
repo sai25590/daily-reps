@@ -27,6 +27,19 @@ function makeClient(responses: Array<Response | Error>) {
 const template = { name: 'hello_world', language: 'en_US' };
 
 describe('WhatsAppClient', () => {
+  it('sends text with reply buttons as an interactive message', async () => {
+    const { client, fetchImpl } = makeClient([jsonResponse(200, { messages: [{ id: 'wamid.B' }] })]);
+    expect(await client.sendButtons('15551234567', 'Pick one', [{ id: 'done:2026-12-10', title: 'Done ✅' }, { id: 'x', title: 'A title longer than twenty' }])).toBe('wamid.B');
+    const body = JSON.parse((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toEqual({
+      messaging_product: 'whatsapp', to: '15551234567', type: 'interactive',
+      interactive: {
+        type: 'button', body: { text: 'Pick one' },
+        action: { buttons: [{ type: 'reply', reply: { id: 'done:2026-12-10', title: 'Done ✅' } }, { type: 'reply', reply: { id: 'x', title: 'A title longer than ' } }] },
+      },
+    });
+  });
+
   it('sends a template and returns the wamid', async () => {
     const { client, fetchImpl } = makeClient([jsonResponse(200, { messages: [{ id: 'wamid.ABC' }] })]);
     await expect(client.sendTemplate('15551234567', template)).resolves.toBe('wamid.ABC');

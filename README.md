@@ -41,47 +41,71 @@ The **Client token** under App settings → Advanced is not used by this project
 
 Every morning the app sends each pact member that day's workout. The app starts that conversation, so Meta only delivers it as an **approved template**: text you register once, with blanks (`{{1}}`, `{{2}}`, …) the app fills in on every send. Meta reviews it, usually within minutes, sometimes up to a day. Until it's approved, every card fails with *"Template name does not exist in the translation (code 132001)"*.
 
+Meta allows no line breaks inside a blank, so the card's layout (blank lines, a bold title line) comes from the fixed text around the blanks, and the exercises in `{{5}}` are numbered ①, ②, ③ so each one stands out. In WhatsApp, `*text*` shows as **bold**.
+
 1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
-2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. A friendlier first draft that opened with "Good morning" was flagged as Marketing ("Category does not match"). The wording below, which says it's a scheduled reminder from the pact, was approved as Utility.
-3. **Name:** `morning_card`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
-4. **Variable type:** *Number* (the `{{1}}` style). **Body**, exactly (keep the blank lines):
+2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. (A first draft that opened with "Good morning" was flagged as Marketing.)
+3. **Name:** `workout_card`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
+4. **Variable type:** *Number* (the `{{1}}` style). **Body**, exactly (keep the blank lines and the asterisks):
    ```
-   Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about {{4}} minutes.
+   Hi {{1}}, here is today's workout from your pact.
 
-   Planned exercises: {{5}}
+   *{{2}}: {{3}}*
+   About {{4}} minutes
 
-   Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
+   {{5}}
+
+   Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
    ```
-   Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `a workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `Squats: 3 x 12, slow down · Push-ups: 3 x 8 · Plank: 3 x 30 s`.
-5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), three of them, in this order: `Done`, `Swap`, `Excuse`. Order matters: the app tags button 1 as *done*, 2 as *swap*, 3 as *excuse*, with the date (`done:2026-12-07`), so a tap says which day it's for, even when it's tapped days later. What a tap does: *Check-ins* in 2.4.
+   Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `Workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `① Squats: 3 x 12, slow down  ② Push-ups: 3 x 8  ③ Plank: 3 x 30 s  💡 Easier: knee push-ups.`
+5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), four of them, in this order: `Done`, `Walked 10k`, `Swap`, `Excuse`. Order matters: the app tags them *done*, *steps*, *swap* and *excuse*, with the date (`done:2026-12-07`), so a tap says which day it's for. WhatsApp shows the first two on the message and the other two under **See all options**. What a tap does: *Check-ins* in 2.4.
 6. No header or footer. **Submit**, and wait for the status to say **Active**.
 7. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
 
-The same template serves every pact and member; what changes is the filling. `{{2}}` is *a workout day*, *a light day*, *challenge day*, *an optional day*, or *your swapped workout day* (2.4), `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises and notes on one line (Meta doesn't allow line breaks in a variable).
+The same template serves every pact and member; what changes is the filling. `{{2}}` is *Workout day*, *Light day*, *Challenge day*, *Optional day*, or *Swapped workout* (2.4), `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises (numbered ①, ②, ③), then `💡` and the notes.
 
-Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). All the exercises go in first; the notes then fill the rest a whole sentence at a time, and are left out rather than cut mid-word. A long exercise list is cut after the last exercise that fits, with `· …`. The full day is always on the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
+Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). All the exercises go in first; the notes then fill the rest a whole sentence at a time, and are left out rather than cut mid-word. A long exercise list is cut after the last exercise that fits, with `…`. The full day is always on the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
+
+**The older `morning_card` template** (one long line, three buttons) is no longer used. You can delete it in WhatsApp Manager once `workout_card` is Active. Changing an approved template sends it back to review, which is why the new layout has a new name.
 
 ### 1.2 The other three templates
 
-Partner updates, evening reminders and weekly summaries go out as plain text when the person messaged the number in the last 24 hours (Meta allows free-form text then, and it's free). Outside that window they need an approved template, so create these three the same way as 1.1: **Category Utility**, **Language English**, **Variable type Number**, no header or footer. Use the body word for word: Meta judges the category from the wording, and wording that sounds friendly or promotional gets moved to Marketing, which Meta doesn't deliver to US numbers. Until a template is **Active**, sends that need it fail with code 132001 (logged as `work item failed`), and the plain-text path still works.
+Partner updates, evening reminders and weekly summaries go out as messages the app writes itself (with line breaks, bold and, for the reminder, reply buttons) when the person messaged the number in the last 24 hours: Meta allows free-form messages then, and they're free. Outside that window they need an approved template, so create these three the same way as 1.1: **Category Utility**, **Language English**, **Variable type Number**, no header or footer. Use the body word for word, blank lines and asterisks included: Meta judges the category from the wording, and wording that sounds friendly or promotional gets moved to Marketing, which Meta doesn't deliver to US numbers. Until a template is **Active**, sends that need it fail with code 132001 (logged as `work item failed`), while the in-window messages still work.
 
 **`partner_update`**: when someone checks in, swaps, is excused, misses a day or pays.
 ```
-Hi {{1}}, there is an update from your workout pact: {{2}}. Reply to this message to see how the week is going.
+Hi {{1}}, there is an update from your workout pact:
+
+*{{2}}*
+
+Reply to this message to see how the week is going.
 ```
 Samples: `{{1}}` `Hari`, `{{2}}` `Sai finished Wednesday ✅`. No buttons.
 
 **`evening_reminder`**: at 20:00 on a required day with nothing logged.
 ```
-Hi {{1}}, this is your evening reminder from your workout pact. You have not checked in yet for {{2}}. Tap Done if you finished it, Walked 10k if you walked 10,000 steps instead, or Excuse if you are sick or travelling.
+Hi {{1}}, this is your evening reminder from your workout pact.
+
+You have not checked in yet for today:
+*{{2}}*
+
+Tap Done if you finished it, Walked 10k if you walked 10,000 steps instead, or Excuse if you are sick or travelling. The day stays open until 9 AM tomorrow.
 ```
-Samples: `{{1}}` `Sai`, `{{2}}` `Thursday's workout: Push and Brace`. **Add button → Custom**, three, in this order: `Done`, `Walked 10k`, `Excuse` (the app tags them *done*, *steps*, *excuse* with the date).
+Samples: `{{1}}` `Sai`, `{{2}}` `Thursday · Workout day: Push and Brace`. **Add button → Custom**, three, in this order: `Done`, `Walked 10k`, `Excuse` (the app tags them *done*, *steps*, *excuse* with the date).
 
 **`weekly_summary`**: on Sunday at 18:00.
 ```
-Hi {{1}}, here is the weekly summary from your workout pact. This week: {{2}}. Next week: {{3}}. Reply to this message with any questions.
+Hi {{1}}, here is the weekly summary from your workout pact.
+
+*This week*
+{{2}}
+
+*Next week*
+{{3}}
+
+Reply to this message with any questions.
 ```
-Samples: `{{1}}` `Sai`, `{{2}}` `Sai 4 of 5 done (1 with steps), 1 excused; Hari 3 of 5 done, 1 missed ($5)`, `{{3}}` `Mon Push and Brace · Tue Legs and Core · Wed Easy mobility · Thu Full body · Fri rest · Sat Plank challenge · Sun rest`. No buttons.
+Samples: `{{1}}` `Sai`, `{{2}}` `▸ Sai: 4 of 5 done (1 with steps), 1 excused  ▸ Hari: 3 of 5 done, 1 missed ($5)  ▸ Still unpaid: Hari $5`, `{{3}}` `▸ Mon: Push and Brace  ▸ Tue: Legs and Core  ▸ Wed: Easy mobility  ▸ Thu: Full body  ▸ Fri: rest  ▸ Sat: Plank challenge  ▸ Sun: rest`. No buttons.
 
 The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and `WEEKLY_SUMMARY_TEMPLATE` (2.1); the defaults are the names above.
 
@@ -108,7 +132,7 @@ npm install
 | `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses, opt-outs, pacts and week plans are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
 | `AZURE_OPENAI_ENDPOINT` | Optional. `azd env get-value AZURE_OPENAI_ENDPOINT`, after the Azure OpenAI resource exists (section 3.6) | Turns on the AI planner, which writes each week's workouts. Empty: the page says the planner isn't set up and you write weeks by hand. It's an address, not a secret: there is no key, the server signs in with your `az login` |
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
-| `MORNING_CARD_TEMPLATE` | Leave it as `morning_card` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
+| `MORNING_CARD_TEMPLATE` | Leave it as `workout_card` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
 | `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
@@ -234,7 +258,7 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 
 **Check-ins.** A tap on a card or reminder button, or the word `done`, `steps`, `swap` or `excuse` sent as a message (meaning today), is recorded in Cosmos DB (`checkins`, one item per member and day) and answered at once:
 - **Done** logs the day and says how many required days of the week are done. On an optional day it's logged as a bonus.
-- **Steps** (also "10k steps", "walked 10k", "I walked 10,000 steps", or the reminder's **Walked 10k** button) means 10,000 steps of walking instead of the workout. It counts as done on any day. It's on trust, like Done. The morning card has no Steps button, because adding a 4th button would send the approved template back to review; type it instead.
+- **Steps** (the **Walked 10k** button on the card or the reminder, or "steps", "10k steps", "walked 10k", "I walked 10,000 steps") means 10,000 steps of walking instead of the workout. It counts as done on any day. It's on trust, like Done.
 - **Swap** moves a required day's workout to the next optional day of the same week that hasn't passed and isn't taken by another swap. That day then counts as required, and its card carries the workout. With no optional day left, the answer says so and nothing changes.
 - **Excuse** is for being sick or travelling: the day is excused and costs nothing. Excuses aren't limited.
 - Swap and Excuse don't apply to optional days. A day logged as done stays done. Any other later answer replaces the earlier one.
@@ -243,7 +267,7 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 
 **Misses and the ledger.** When a day closes, a required day (or an optional day a workout was swapped to) with nothing logged becomes a **miss**. It's recorded with an IOU: the member's stake, owed to the charity their partner picked. Each member names "the charity their partner donates to", and a member's partner is the next member in the list, so with two members each pays to the charity the other one picked. Everyone in the pact is told. Days before the start date, and days whose week had no plan (so no card went out), are never misses. The app never touches money: the member donates themselves, then sends **`paid`**, which marks all their unpaid misses as paid and tells the others. The coach answers "what do I owe?", and the weekly summary lists what's still unpaid.
 
-**Evening reminder.** From 20:00 (member's time), on a required day with nothing logged yet, the member gets one reminder with **Done**, **Walked 10k** and **Excuse** buttons. Not sent after 23:00.
+**Evening reminder.** From 20:00 (member's time), on a required day with nothing logged yet, the member gets one reminder with **Done**, **Walked 10k** and **Excuse** buttons. Not sent after 23:00. Inside the 24-hour window it's a message with reply buttons; a tap comes back like a card button.
 
 **Weekly summary.** On Sunday from 18:00, each member gets the week (done, steps, excused and missed per member, and what's unpaid) and next week's plan, one title per day. Not sent after 23:00.
 
@@ -511,7 +535,7 @@ src/
                         pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
                         cards.ts: the test card
   pact/                 model.ts: the pact shape and its validation
-  card/                 card.ts: fills the morning_card template; service.ts: whose card is due on each tick, test sends
+  card/                 card.ts: fills the workout_card template; service.ts: whose card is due on each tick, test sends
   checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation

@@ -4,42 +4,54 @@ import type { PlannedDay } from '../plan/model';
 import type { OutboundNotification, TemplateMessage } from '../whatsapp/types';
 
 /**
- * The morning card: a Meta "Utility" template, approved in WhatsApp Manager before it can be sent
- * (README 1.1). Its body has five variables and three quick-reply buttons:
+ * The morning card: a Meta "Utility" template named `workout_card`, approved in WhatsApp Manager before it
+ * can be sent (README 1.1). Meta allows no line breaks inside a variable, so the layout comes from the fixed
+ * text around them:
  *
- *   Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about
- *   {{4}} minutes.
+ *   Hi {{1}}, here is today's workout from your pact.
  *
- *   Planned exercises: {{5}}
+ *   *{{2}}: {{3}}*
+ *   About {{4}} minutes
  *
- *   Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
+ *   {{5}}
  *
- *   [Done] [Swap] [Excuse]
+ *   Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later
+ *   optional day, or Excuse if you are sick or travelling.
  *
- * Each button carries a payload like `done:2026-12-07`, so a tap says which day it is for.
+ *   [Done] [Walked 10k] [Swap] [Excuse]
+ *
+ * {{5}} is the exercises as "① Squats: 3 x 12  ② Push-ups: 3 x 8", then "💡" and the notes. Each button
+ * carries a payload like `done:2026-12-07`, so a tap says which day it is for.
  */
 export interface CardTemplate {
   name: string;
   language: string;
 }
 
-export const CARD_BUTTONS = ['done', 'swap', 'excuse'] as const;
+export const CARD_BUTTONS = ['done', 'steps', 'swap', 'excuse'] as const;
 
 const KIND: Record<Slot, string> = {
-  workout: 'a workout day',
-  light: 'a light day',
-  challenge: 'challenge day',
-  optional: 'an optional day',
+  workout: 'Workout day',
+  light: 'Light day',
+  challenge: 'Challenge day',
+  optional: 'Optional day',
 };
 
 /** On the optional day a member swapped a required day to, the card carries the swapped workout. */
-export const SWAPPED_KIND = 'your swapped workout day';
+export const SWAPPED_KIND = 'Swapped workout';
 
 /** The approved template body, word for word (README 1.1): used to work out how much room {{5}} has. */
 export const CARD_BODY =
-  'Hi {{1}}, this is your scheduled workout reminder from your pact. Today is {{2}}: {{3}}, about {{4}} minutes.\n\n' +
-  'Planned exercises: {{5}}\n\n' +
-  'Tap Done when you finish, Swap to move it to a later optional day, or Excuse if you are sick or travelling.';
+  "Hi {{1}}, here is today's workout from your pact.\n\n" +
+  '*{{2}}: {{3}}*\nAbout {{4}} minutes\n\n' +
+  '{{5}}\n\n' +
+  'Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later optional day, or Excuse if you are sick or travelling.';
+
+/** In {{5}}: each exercise starts with a circled number, two spaces apart (Meta allows up to 4 in a row); the notes with 💡. */
+const NUMBERS = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+const number = (i: number) => (i < NUMBERS.length ? NUMBERS[i]! : `(${i + 1})`);
+const GAP = '  ';
+const NOTES = `${GAP}💡 `;
 
 // Meta refuses the send if the body is over 1024 characters once the variables are filled in.
 const BODY_LIMIT = 1024;
@@ -51,17 +63,22 @@ export const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** One template variable: on one line, at most `max` characters (cut with …), never empty. */
 export function param(text: string, max: number, fallback: string): string {
-  const f = flat(text);
+  // Only what Meta forbids: line breaks, tabs, 5+ spaces in a row. Two spaces between items are kept.
+  const f = text.replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim();
   const out = f.length > max ? `${f.slice(0, max - 1).trimEnd()}…` : f;
   return out || fallback;
 }
 
 export { dayOf } from '../checkin/model';
 
+const items = (day: PlannedDay) =>
+  day.exercises.map((e) => flat(e.detail ? `${e.name}: ${e.detail}` : e.name)).filter(Boolean).map((x, i) => `${number(i)} ${x}`);
+
 /** The exercises on one line, then the day's notes: the whole thing, uncut. */
 export function workoutLine(day: PlannedDay): string {
-  const list = day.exercises.map((e) => flat(e.detail ? `${e.name}: ${e.detail}` : e.name)).join(' · ');
-  return [list, flat(day.notes)].filter(Boolean).join(' — ');
+  const list = items(day).join(GAP);
+  const notes = flat(day.notes);
+  return list && notes ? `${list}${NOTES}${notes}` : list || (notes ? `💡 ${notes}` : '');
 }
 
 /**
@@ -73,14 +90,15 @@ export function fitWorkoutLine(day: PlannedDay, room: number): string {
   const whole = workoutLine(day);
   if (whole.length <= room) return whole;
 
-  const items = day.exercises.map((e) => flat(e.detail ? `${e.name}: ${e.detail}` : e.name)).filter(Boolean);
+  const all = items(day);
+  const more = `${GAP}…`;
   let list = '';
-  for (const [i, item] of items.entries()) {
-    const next = list ? `${list} · ${item}` : item;
-    const tail = i < items.length - 1 ? ' · …' : '';
-    if (next.length + tail.length > room) {
+  for (const [i, item] of all.entries()) {
+    const next = list ? `${list}${GAP}${item}` : item;
+    const tail = i < all.length - 1 ? more.length : 0;
+    if (next.length + tail > room) {
       if (!list) return param(item, room, '');
-      return `${list} · …`;
+      return `${list}${more}`;
     }
     list = next;
   }
@@ -88,7 +106,7 @@ export function fitWorkoutLine(day: PlannedDay, room: number): string {
   let out = list;
   const sentences = flat(day.notes).match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g)?.map((s) => s.trim()) ?? [];
   for (const s of sentences) {
-    const next = out ? `${out}${out === list ? ' — ' : ' '}${s}` : s;
+    const next = out ? `${out}${out === list ? NOTES : ' '}${s}` : `💡 ${s}`;
     if (next.length > room) break;
     out = next;
   }
