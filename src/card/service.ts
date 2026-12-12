@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { localTime } from '../checkin/model';
 import type { Logger } from '../logger';
 import type { Pact } from '../pact/model';
 import { localDate, mondayOf, planId } from '../plan/model';
@@ -17,10 +18,7 @@ export type TestResult =
   | { status: 'no_member' | 'no_plan' | 'opted_out' }
   | { status: 'failed' | 'retrying'; error: string };
 
-/** HH:MM (24-hour) in a time zone. */
-export function localTime(now: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
-}
+export { localTime } from '../checkin/model';
 
 export class CardService {
   constructor(

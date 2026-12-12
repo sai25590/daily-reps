@@ -57,6 +57,20 @@ export class WhatsAppClient {
     });
   }
 
+  /** Send text with up to 3 reply buttons (only allowed within 24h of the user's last message). Returns the wamid. */
+  sendButtons(to: string, body: string, buttons: Array<{ id: string; title: string }>): Promise<string> {
+    return this.send({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: body.slice(0, 1024) },
+        action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
+      },
+    });
+  }
+
   /** Send free-form text (only allowed within 24h of the user's last message). Returns the wamid. */
   sendText(to: string, body: string): Promise<string> {
     return this.send({ messaging_product: 'whatsapp', to, type: 'text', text: { body } });

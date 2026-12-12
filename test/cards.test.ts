@@ -12,7 +12,7 @@ import { extractEvents } from '../src/whatsapp/types';
 import type { TemplateMessage } from '../src/whatsapp/types';
 import { createHandlers } from '../src/work/handlers';
 import { WorkRunner } from '../src/work/runner';
-import { silentLogger, testConfig } from './helpers';
+import { noRoutine, silentLogger, testConfig } from './helpers';
 
 const TEMPLATE = { name: 'morning_card', language: 'en' };
 
@@ -59,6 +59,9 @@ class FakeWhatsApp {
   async sendText(): Promise<string> {
     throw new Error('not used here');
   }
+  async sendButtons(): Promise<string> {
+    throw new Error('not used here');
+  }
 }
 
 async function setup(at: string, p: Pact = pact()) {
@@ -83,9 +86,13 @@ describe('the morning card', () => {
     const p = pact();
     const card = buildCard(TEMPLATE, p, p.members[0]!, '2026-12-07', day('Push and Brace'), 'card:crew:sai:2026-12-07');
     expect(card).toMatchObject({ to: '15550000001', requestId: 'card:crew:sai:2026-12-07', template: { name: 'morning_card', language: 'en' } });
-    expect(bodyParams(card.template)).toEqual(['Sai', 'a workout day', 'Push and Brace', '15', 'Squats: 3 x 12, slow down · Push-ups']);
+    expect(bodyParams(card.template)).toEqual(['Sai', 'Workout day', 'Push and Brace', '15', '① Squats: 3 x 12, slow down  ② Push-ups']);
+    expect(filled(bodyParams(card.template))).toBe(
+      "Hi Sai, here is today's workout from your pact.\n\n*Workout day: Push and Brace*\nAbout 15 minutes\n\n① Squats: 3 x 12, slow down  ② Push-ups\n\n" +
+        'Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later optional day, or Excuse if you are sick or travelling.',
+    );
     expect(card.template.components!.slice(1)).toEqual(
-      ['done', 'swap', 'excuse'].map((b, i) => ({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: `${b}:2026-12-07` }] })),
+      ['done', 'steps', 'swap', 'excuse'].map((b, i) => ({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: `${b}:2026-12-07` }] })),
     );
   });
 
@@ -99,12 +106,13 @@ describe('the morning card', () => {
     for (const t of params) expect(t).not.toMatch(/[\n\t]| {5}/);
     expect(params[2]).toBe('Line one line two');
     expect(filled(params).length).toBeLessThanOrEqual(1024);
-    expect(params[4]!.endsWith(' · …')).toBe(true);
+    expect(params[4]!.endsWith('  …')).toBe(true);
 
     const empty = bodyParams(buildCard(TEMPLATE, p, p.members[0]!, '2026-12-06', day('Rest', { exercises: [] }), 'id').template);
-    expect(empty[1]).toBe('an optional day');
+    expect(empty[1]).toBe('Optional day');
     expect(empty[4]).toBe('Your choice today.');
-    expect(workoutLine(day('t', { notes: 'Go easy on the knee.' }))).toBe('Squats: 3 x 12, slow down · Push-ups — Go easy on the knee.');
+    expect(workoutLine(day('t', { notes: 'Go easy on the knee.' }))).toBe('① Squats: 3 x 12, slow down  ② Push-ups  💡 Go easy on the knee.');
+    expect(workoutLine(day('t', { exercises: [], notes: 'Rest.' }))).toBe('💡 Rest.');
   });
 
   it('knows the weekday of a date and the time in a zone', () => {
@@ -218,17 +226,17 @@ describe('fitting the workout into the card', () => {
     const out = fitWorkoutLine(long, 450);
     expect(out.length).toBeLessThanOrEqual(450);
     expect(out).toContain('Chest opener: 1 min');
-    expect(out).toContain(' — Light day.');
+    expect(out).toContain('  💡 Light day.');
     expect(out.endsWith('.')).toBe(true);
     expect(out).not.toContain('conversati');
   });
 
   it('leaves the notes out when not even a sentence fits, and cuts the exercise list at an item', () => {
-    const list = long.exercises.map((e) => `${e.name}: ${e.detail}`).join(' · ');
+    const list = long.exercises.map((e, i) => `${'①②③④⑤'[i]} ${e.name}: ${e.detail}`).join('  ');
     expect(fitWorkoutLine(long, list.length + 5)).toBe(list);
     const short = fitWorkoutLine(long, 120);
     expect(short.length).toBeLessThanOrEqual(120);
-    expect(short).toMatch(/^Brisk easy walk.* · …$/);
+    expect(short).toMatch(/^① Brisk easy walk.*  …$/);
   });
 
   it('uses all the room the real card has, and stays within Meta\'s limit', () => {
@@ -247,7 +255,7 @@ describe('test card route', () => {
     const s = await setup(at);
     const server = buildServer({
       config: testConfig, runner: s.runner, store: s.store,
-      plans: new PlanService(s.store, unconfiguredPlanner, silentLogger), cards: s.cards, logger: silentLogger,
+      plans: new PlanService(s.store, unconfiguredPlanner, silentLogger), cards: s.cards, routine: noRoutine, logger: silentLogger,
     });
     return { ...s, server };
   }
@@ -305,5 +313,11 @@ describe('pact start date and button taps', () => {
       entry: [{ id: 'W', changes: [{ field: 'messages', value: { messages: [{ id: 'wamid.B', from: '15550000001', timestamp: '1', type: 'button', button: { text: 'Done', payload: 'done:2026-12-07' } }] } }] }],
     };
     expect(extractEvents(payload)[0]!.event).toMatchObject({ kind: 'message', type: 'button', text: 'Done', payload: 'done:2026-12-07' });
+
+    const reply = {
+      object: 'whatsapp_business_account',
+      entry: [{ id: 'W', changes: [{ field: 'messages', value: { messages: [{ id: 'wamid.I', from: '15550000001', timestamp: '1', type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'steps:2026-12-10', title: 'Walked 10k 🚶' } } }] } }] }],
+    };
+    expect(extractEvents(reply)[0]!.event).toMatchObject({ kind: 'message', type: 'interactive', text: 'Walked 10k 🚶', payload: 'steps:2026-12-10' });
   });
 });

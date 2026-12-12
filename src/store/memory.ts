@@ -1,7 +1,7 @@
 import type { CheckIn } from '../checkin/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
-import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import type { Box, ChatTurn, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /** In-process store for local development and tests. Not durable. */
@@ -136,6 +136,17 @@ export class MemoryStore implements Store {
 
   async getContact(phone: string) {
     return this.contacts.get(phone);
+  }
+
+  async saveChat(phone: string, chat: ChatTurn[]): Promise<void> {
+    const c = this.contacts.get(phone) ?? { id: phone, optedOut: false };
+    this.contacts.set(phone, { ...c, chat });
+  }
+
+  async listOwed(pactId: string): Promise<CheckIn[]> {
+    return [...this.checkIns.values()]
+      .filter((c) => c.pactId === pactId && c.status === 'missed' && c.owed && !c.owed.paidAt)
+      .sort((a, b) => a.date.localeCompare(b.date));
   }
 
   async putCheckIn(c: CheckIn): Promise<void> {
