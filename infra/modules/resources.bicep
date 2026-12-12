@@ -4,6 +4,7 @@ param resourceToken string
 param principalId string
 param graphApiVersion string
 param whatsappPhoneNumberId string
+param whatsappTodoPhoneNumberId string
 @secure()
 param whatsappAccessToken string
 @secure()
@@ -247,6 +248,7 @@ var appEnv = [
   { name: 'LOG_LEVEL', value: 'info' }
   { name: 'GRAPH_API_VERSION', value: graphApiVersion }
   { name: 'WHATSAPP_PHONE_NUMBER_ID', value: whatsappPhoneNumberId }
+  { name: 'WHATSAPP_TODO_PHONE_NUMBER_ID', value: whatsappTodoPhoneNumberId }
   { name: 'WHATSAPP_ACCESS_TOKEN', secretRef: 'whatsapp-access-token' }
   { name: 'WHATSAPP_APP_SECRET', secretRef: 'whatsapp-app-secret' }
   { name: 'WHATSAPP_VERIFY_TOKEN', secretRef: 'whatsapp-verify-token' }

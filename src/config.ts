@@ -7,6 +7,12 @@ const schema = z
 
     GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v23.0'),
     WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
+    // The second number, for the daily to-do list (README 1.3). Empty = the to-do line is off.
+    WHATSAPP_TODO_PHONE_NUMBER_ID: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => v || undefined),
     WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     WHATSAPP_APP_SECRET: z.string().min(1),
     WHATSAPP_VERIFY_TOKEN: z.string().min(1),

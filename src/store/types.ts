@@ -17,7 +17,8 @@ export interface MessageRecord {
 }
 
 export interface ContactRecord {
-  id: string; // phone number (wa_id)
+  /** contactId(line, phone): the phone number (wa_id) for workouts, `todo:<phone>` for the to-do number. */
+  id: string;
   optedOut: boolean;
   optOutChangedAt?: string;
   lastInboundAt?: string;
