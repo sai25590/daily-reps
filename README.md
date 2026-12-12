@@ -74,13 +74,13 @@ Partner updates, evening reminders and weekly summaries go out as messages the a
 
 **`partner_update`**: when someone checks in, swaps, is excused, misses a day or pays.
 ```
-Hi {{1}}, there is an update from your workout pact:
+Hi {{1}}, here is an activity update for your workout pact.
 
 *{{2}}*
 
-Reply to this message to see how the week is going.
+You receive these updates because you are a member of this pact.
 ```
-Samples: `{{1}}` `Hari`, `{{2}}` `Sai finished Wednesday ✅`. No buttons.
+Samples: `{{1}}` `Hari`, `{{2}}` `Sai logged Wednesday's workout as done`. No buttons. Keep the sample plain (no emoji). An earlier wording ending in "Reply to this message to see how the week is going" was flagged as Marketing: an invitation to engage reads as promotion, a notice about the member's own pact reads as Utility.
 
 **`evening_reminder`**: at 20:00 on a required day with nothing logged.
 ```
