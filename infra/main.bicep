@@ -13,6 +13,8 @@ param principalId string = ''
 
 param graphApiVersion string = 'v23.0'
 param whatsappPhoneNumberId string
+@description('The second number, for the daily to-do list. Empty = the to-do line is off.')
+param whatsappTodoPhoneNumberId string = ''
 
 @secure()
 param whatsappAccessToken string
@@ -44,6 +46,7 @@ module resources 'modules/resources.bicep' = {
     principalId: principalId
     graphApiVersion: graphApiVersion
     whatsappPhoneNumberId: whatsappPhoneNumberId
+    whatsappTodoPhoneNumberId: whatsappTodoPhoneNumberId
     whatsappAccessToken: whatsappAccessToken
     whatsappAppSecret: whatsappAppSecret
     whatsappVerifyToken: whatsappVerifyToken
