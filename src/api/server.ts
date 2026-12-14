@@ -3,6 +3,7 @@ import type { CardService } from '../card/service';
 import type { Config } from '../config';
 import type { Logger } from '../logger';
 import type { PlanService } from '../plan/service';
+import type { RoutineService } from '../routine/service';
 import type { Store } from '../store/types';
 import type { WorkRunner } from '../work/runner';
 import { registerCardRoutes } from './cards';
@@ -24,6 +25,7 @@ export interface ApiDeps {
   store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact'>;
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
+  routine: Pick<RoutineService, 'run'>;
   logger: Logger;
 }
 

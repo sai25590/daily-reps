@@ -56,6 +56,13 @@ export function textMessagePayload(from: string, body: string, id = 'wamid.IN1')
   };
 }
 
+/** For tests that build the server but don't exercise the daily routine. */
+export const noRoutine = {
+  async run() {
+    return { reminders: 0, misses: 0, summaries: 0 };
+  },
+};
+
 /** For tests that build the server but don't exercise morning cards. */
 export const noCards = {
   async sendDue() {

@@ -6,6 +6,8 @@ import { CardService } from './card/service';
 import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
 import { Conversation } from './chat/conversation';
 import { CheckInService } from './checkin/service';
+import { Notifier } from './notify/notifier';
+import { RoutineService } from './routine/service';
 import { loadConfig } from './config';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
@@ -14,6 +16,7 @@ import { PlanService } from './plan/service';
 import { MemoryStore } from './store/memory';
 import type { Store } from './store/types';
 import { WhatsAppClient } from './whatsapp/client';
+import type { OutboundNotification } from './whatsapp/types';
 import { createHandlers } from './work/handlers';
 import { WorkRunner } from './work/runner';
 
@@ -37,13 +40,21 @@ async function main() {
   // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
   let conversation: Conversation | undefined;
   const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger, conversation: () => conversation! }), logger);
-  conversation = new Conversation(store, new CheckInService(store), coach, (id, n) => runner.submit('outbox', id, n), logger);
+  const enqueue = (id: string, n: OutboundNotification) => runner.submit('outbox', id, n);
+  const notifier = new Notifier(store, enqueue, {
+    language: config.TEMPLATE_LANGUAGE,
+    partnerUpdate: config.PARTNER_UPDATE_TEMPLATE,
+    eveningReminder: config.EVENING_REMINDER_TEMPLATE,
+    weeklySummary: config.WEEKLY_SUMMARY_TEMPLATE,
+  });
+  conversation = new Conversation(store, new CheckInService(store), coach, notifier, enqueue, logger);
+  const routine = new RoutineService(store, notifier, logger);
 
   const plans = new PlanService(store, openai ? new GptPlanner(openai, config.PLANNER_MODEL) : unconfiguredPlanner, logger);
 
   const cards = new CardService(store, runner, { name: config.MORNING_CARD_TEMPLATE, language: config.TEMPLATE_LANGUAGE }, logger);
 
-  const app = buildServer({ config, runner, store, plans, cards, logger });
+  const app = buildServer({ config, runner, store, plans, cards, routine, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
   logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off' }, 'started');
 

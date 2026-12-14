@@ -24,7 +24,8 @@ export interface InboundMessage {
   type: string;
   text?: { body: string };
   button?: { text: string; payload?: string };
-  interactive?: Record<string, unknown>;
+  /** A tap on a button of an interactive message the app sent (inside the 24-hour window). */
+  interactive?: { type?: string; button_reply?: { id: string; title: string } };
 }
 
 export type DeliveryStatus = 'sent' | 'delivered' | 'read' | 'failed';
@@ -59,14 +60,21 @@ export type InboundEvent =
     };
 
 /**
- * Request placed on the outbound queue: a template (allowed any time), or plain text (a reply, only
- * allowed within 24 hours of the person's last message to the number).
+ * Request placed on the outbound queue: a template (allowed any time), or text (only allowed within 24 hours
+ * of the person's last message to the number). Text with `buttons` goes as an interactive message with
+ * up to 3 reply buttons; a tap comes back with the button's id as the payload.
  */
 export type OutboundNotification = {
   requestId: string;
   to: string;
   reference?: string;
-} & ({ template: TemplateMessage; text?: never } | { text: string; template?: never });
+} & ({ template: TemplateMessage; text?: never; buttons?: never } | { text: string; buttons?: ReplyButton[]; template?: never });
+
+/** A reply button: `id` comes back when tapped (at most 256 characters), `title` is shown (at most 20). */
+export interface ReplyButton {
+  id: string;
+  title: string;
+}
 
 export interface TemplateMessage {
   name: string;
@@ -103,8 +111,8 @@ export function extractEvents(payload: WebhookPayload): Array<{ dedupeId: string
             from: m.from,
             timestamp: m.timestamp,
             type: m.type,
-            text: m.text?.body ?? m.button?.text,
-            ...(m.button?.payload ? { payload: m.button.payload } : {}),
+            text: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title,
+            ...(m.button?.payload ? { payload: m.button.payload } : m.interactive?.button_reply?.id ? { payload: m.interactive.button_reply.id } : {}),
           },
         });
       }

@@ -6,7 +6,7 @@ import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { Box } from '../src/store/types';
 import type { SweepResult } from '../src/work/runner';
-import { sign, silentLogger, statusPayload, testConfig, textMessagePayload, noCards } from './helpers';
+import { sign, silentLogger, statusPayload, testConfig, textMessagePayload, noCards, noRoutine } from './helpers';
 
 class RecordingRunner {
   sent: Array<{ box: Box; id: string; body: unknown }> = [];
@@ -31,7 +31,7 @@ describe('API', () => {
 
   beforeEach(() => {
     queue = new RecordingRunner();
-    app = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), cards: noCards, logger: silentLogger });
+    app = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), cards: noCards, routine: noRoutine, logger: silentLogger });
   });
 
   it('GET /healthz', async () => {
@@ -62,7 +62,7 @@ describe('API', () => {
     it('never writes the verify token to the logs, even on a mistyped path', async () => {
       const lines: string[] = [];
       const logger = createLogger('debug', { write: (s: string) => void lines.push(s) });
-      const logged = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), cards: noCards, logger });
+      const logged = buildServer({ config: testConfig, runner: queue, store: new MemoryStore(), plans: new PlanService(new MemoryStore(), unconfiguredPlanner, silentLogger), cards: noCards, routine: noRoutine, logger });
       const token = testConfig.WHATSAPP_VERIFY_TOKEN;
       const qs = `hub.mode=subscribe&hub.challenge=1&hub.verify_token=${token}&hub_verify_token=${token}`;
 

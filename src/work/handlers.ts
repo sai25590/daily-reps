@@ -10,7 +10,7 @@ const OPT_IN = /^\s*(start|subscribe|opt[\s-]?in)\s*$/i;
 
 export interface HandlerDeps {
   store: Store;
-  whatsapp: Pick<WhatsAppClient, 'sendTemplate' | 'sendText'>;
+  whatsapp: Pick<WhatsAppClient, 'sendTemplate' | 'sendText' | 'sendButtons'>;
   logger: Logger;
   /** Check-ins, help and questions. Without it, incoming messages are only logged. */
   conversation?: () => Pick<Conversation, 'handle'>;
@@ -24,14 +24,18 @@ export interface Handlers {
 
 export function createHandlers({ store, whatsapp, logger, conversation }: HandlerDeps): Handlers {
   async function handleOutbound(n: OutboundNotification) {
-    const kind = n.template ? n.template.name : 'text';
+    const kind = n.template ? n.template.name : n.buttons?.length ? 'buttons' : 'text';
     const log = logger.child({ requestId: n.requestId, to: maskPhone(n.to), template: kind });
     if (await store.isOptedOut(n.to)) {
       log.info('recipient opted out; skipping');
       return;
     }
     // Throws RetryableError (try again at the next sweep) or PermanentError (give up).
-    const wamid = n.template ? await whatsapp.sendTemplate(n.to, n.template) : await whatsapp.sendText(n.to, n.text);
+    const wamid = n.template
+      ? await whatsapp.sendTemplate(n.to, n.template)
+      : n.buttons?.length
+        ? await whatsapp.sendButtons(n.to, n.text, n.buttons)
+        : await whatsapp.sendText(n.to, n.text);
     await store.recordSent({ wamid, to: n.to, requestId: n.requestId, template: kind, reference: n.reference });
     log.info({ wamid }, 'notification sent');
   }

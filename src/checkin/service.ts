@@ -1,18 +1,14 @@
-import { dayOf } from '../card/card';
 import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf } from '../plan/model';
 import type { Store } from '../store/types';
-import { checkInId, type CheckIn } from './model';
+import { checkInId, dayOf, DAY_CLOSES, formatMoney, isDone, isOpen, isRequired, payee, swappedInto, type CheckIn } from './model';
 
-export type CheckInAction = 'done' | 'swap' | 'excuse';
+export type CheckInAction = 'done' | 'steps' | 'swap' | 'excuse';
 
 export const WEEKDAY: Record<(typeof DAYS)[number], string> = {
   mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday',
 };
 export const weekday = (date: string) => WEEKDAY[dayOf(date)];
-
-/** How far back a card's buttons still count, in days: the rest of the week a late tap could still matter for. */
-const LATE_DAYS = 6;
 
 export interface CheckInResult {
   /** What to send back to the member. */
@@ -21,28 +17,36 @@ export interface CheckInResult {
   news?: string;
 }
 
-/** Parses a morning card button payload, e.g. `done:2026-12-07`. */
+/** Parses a button payload from a morning card or evening reminder, e.g. `done:2026-12-07`. */
 export function parsePayload(payload: string): { action: CheckInAction; date: string } | undefined {
-  const m = /^(done|swap|excuse):(\d{4}-\d{2}-\d{2})$/.exec(payload);
+  const m = /^(done|steps|swap|excuse):(\d{4}-\d{2}-\d{2})$/.exec(payload);
   return m ? { action: m[1] as CheckInAction, date: m[2]! } : undefined;
 }
 
-/** "done", "Swap!", "excuse." typed as a message: a check-in for today. */
+/** "done", "Swap!", "excuse.", "steps", "walked 10k", "10,000 steps" typed as a message: a check-in for today. */
 export function parseCommand(text: string): CheckInAction | undefined {
-  const m = /^\s*(done|swap|excuse|excused)\s*[.!]*\s*$/i.exec(text);
-  if (!m) return undefined;
-  const word = m[1]!.toLowerCase();
-  return word === 'excused' ? 'excuse' : (word as CheckInAction);
+  const t = text.trim().toLowerCase().replace(/[.!]+$/, '').trim();
+  if (/^(done|did it|finished)$/.test(t)) return 'done';
+  if (/^(swap|swapped)$/.test(t)) return 'swap';
+  if (/^(excuse|excused)$/.test(t)) return 'excuse';
+  if (/^(i\s+)?(walked\s+)?(10\s?k|10,?000)?\s*steps(\s+(done|today))?$/.test(t) || /^(i\s+)?walked\s+(10\s?k|10,?000)(\s+steps)?(\s+today)?$/.test(t)) return 'steps';
+  return undefined;
 }
 
-type CheckInStore = Pick<Store, 'listCheckIns' | 'putCheckIn'>;
+/** "paid", "I paid": the member says they've donated what they owe. */
+export const isPaidCommand = (text: string) => /^\s*(i\s+)?(have\s+)?paid\s*[.!]*\s*$/i.test(text);
+
+type CheckInStore = Pick<Store, 'listCheckIns' | 'putCheckIn' | 'listOwed'>;
 
 /**
- * Records Done / Swap / Excuse for one member and day, with the rules:
- * - Done and Excuse are for required days (workout, light, challenge) and for an optional day a
- *   workout was swapped to. Done on any other optional day is welcome but counts for nothing.
- * - Swap moves a required day's workout to the next optional day of the same week that hasn't
- *   passed and isn't already taken by another swap. That day then becomes required.
+ * Records Done / Steps / Swap / Excuse for one member and day, with the rules:
+ * - A day is open until 09:00 the next morning (the member's time). Then it closes, and a required day
+ *   with nothing logged becomes a miss (src/routine).
+ * - Done, Steps (10,000 steps instead of the workout, which counts as done) and Excuse are for required
+ *   days (workout, light, challenge) and for an optional day a workout was swapped to. Done or Steps on any
+ *   other optional day is a welcome bonus that counts for nothing.
+ * - Swap moves a required day's workout to the next optional day of the same week that hasn't passed and
+ *   isn't already taken by another swap. That day then becomes required.
  * - A later answer for the same day replaces the earlier one, except that a done day stays done.
  */
 export class CheckInService {
@@ -52,46 +56,52 @@ export class CheckInService {
   ) {}
 
   async checkIn(pact: Pact, member: Member, action: CheckInAction, date: string, via: CheckIn['via'], messageId: string): Promise<CheckInResult> {
-    const today = localDate(this.now(), member.timeZone);
+    const now = this.now();
+    const today = localDate(now, member.timeZone);
     const day = weekday(date);
-    if (date > today) return { reply: `That card is for ${day} ${date}, which hasn't started yet for you.` };
-    if (date < addDays(today, -LATE_DAYS)) return { reply: `That card is from ${date}, more than a week ago, so it can't be changed now.` };
-
     const weekStart = mondayOf(date);
     const mine = (await this.store.listCheckIns(pact.id, weekStart)).filter((c) => c.memberId === member.id);
     const existing = mine.find((c) => c.date === date);
     // The same message seen again (Meta redelivered it, or a retry): answer as the first time did.
     const repeat = existing?.messageId === messageId;
-    const swappedHere = mine.find((c) => c.status === 'swapped' && c.swappedTo === date);
-    const required = pact.week[dayOf(date)].slot !== 'optional' || !!swappedHere;
+
+    if (date > today) return { reply: `That's for ${day} ${date}, which hasn't started yet for you.` };
+    if (!repeat && !isOpen(date, member, now)) {
+      const what = existing?.status === 'missed' ? ' It was recorded as missed.' : '';
+      return { reply: `${day} ${date} closed at ${DAY_CLOSES} the next morning, so it can't be changed now.${what}` };
+    }
+
+    const swappedHere = swappedInto(mine, date);
+    const required = isRequired(pact, date, mine);
     const record = (status: CheckIn['status'], swappedTo?: string) =>
       this.store.putCheckIn({
         id: checkInId(pact.id, member.id, date), pactId: pact.id, memberId: member.id, date, weekStart, status,
-        ...(swappedTo ? { swappedTo } : {}), at: this.now().toISOString(), via, messageId,
+        ...(swappedTo ? { swappedTo } : {}), at: now.toISOString(), via, messageId,
       });
 
-    if (action === 'done') {
-      if (existing?.status === 'done' && !repeat) return { reply: `${day} is already logged as done ✅` };
-      if (!repeat) await record('done');
+    if (action === 'done' || action === 'steps') {
+      if (isDone(existing) && !repeat) return { reply: `${day} is already logged as done ✅` };
+      if (!repeat) await record(action);
       const progress = await this.progress(pact, member, weekStart);
       const what = swappedHere ? `${day} (your swapped workout from ${weekday(swappedHere.date)})` : day;
+      const how = action === 'steps' ? ' with 10,000 steps 🚶' : '';
       return {
         reply: required
-          ? `Logged ✅ ${what} is done. Nice work, ${member.name}. ${progress}`
-          : `Logged ✅ ${day} is optional, so this one is a bonus. Nice work, ${member.name}.`,
-        news: `${member.name} finished ${what}${required ? '' : ' (an optional day)'} ✅`,
+          ? `Logged ✅ ${what} is done${how}. Nice work, ${member.name}. ${progress}`
+          : `Logged ✅ ${day} is optional, so this one is a bonus${how}. Nice work, ${member.name}.`,
+        news: `${member.name} finished ${what}${action === 'steps' ? ' with 10,000 steps 🚶' : ' ✅'}${required ? '' : ' (a bonus on an optional day)'}`,
       };
     }
 
     if (!required) {
       return { reply: `${day} is an optional day, so there's nothing to ${action === 'swap' ? 'swap' : 'excuse'}. Nothing is owed if you skip it.` };
     }
-    if (existing?.status === 'done' && !repeat) return { reply: `${day} is already logged as done ✅, so it stays that way.` };
+    if (isDone(existing) && !repeat) return { reply: `${day} is already logged as done ✅, so it stays that way.` };
 
     if (action === 'excuse') {
       if (existing?.status === 'excused' && !repeat) return { reply: `${day} is already excused.` };
       if (!repeat) await record('excused');
-      return { reply: `Excused for ${day}. Rest up, and get well soon.`, news: `${member.name} is excused for ${day}.` };
+      return { reply: `Excused for ${day}. Rest up, and get well soon.`, news: `${member.name} is excused for ${day}` };
     }
 
     // Swap.
@@ -103,12 +113,27 @@ export class CheckInService {
           (d) => d > date && d >= today && pact.week[dayOf(d)].slot === 'optional' && !taken.has(d) && !mine.some((c) => c.date === d),
         );
     if (!target) {
-      return { reply: `There's no optional day left this week to move ${day} to. Tap Done when you've done it, or Excuse if you're sick or travelling.` };
+      return { reply: `There's no optional day left this week to move ${day} to. Send "done" or "steps" when you've done it, or "excuse" if you're sick or travelling.` };
     }
     if (!repeat) await record('swapped', target);
     return {
       reply: `Swapped 🔁 ${day}'s workout moves to ${weekday(target)} ${target}. You'll get it as that morning's card, and ${weekday(target)} now counts as a required day.`,
-      news: `${member.name} moved ${day}'s workout to ${weekday(target)}.`,
+      news: `${member.name} moved ${day}'s workout to ${weekday(target)}`,
+    };
+  }
+
+  /** The member says they've paid what they owe: every unpaid miss of theirs is marked paid. */
+  async pay(pact: Pact, member: Member): Promise<CheckInResult> {
+    const owed = (await this.store.listOwed(pact.id)).filter((c) => c.memberId === member.id);
+    if (!owed.length) return { reply: `You don't owe anything right now, ${member.name}. 🎉` };
+    const at = this.now().toISOString();
+    for (const c of owed) await this.store.putCheckIn({ ...c, owed: { ...c.owed!, paidAt: at } });
+    const total = totals(owed);
+    const days = owed.length === 1 ? `1 missed day (${weekday(owed[0]!.date)} ${owed[0]!.date})` : `${owed.length} missed days`;
+    const to = owed[0]!.owed!.charity;
+    return {
+      reply: `Thanks, ${member.name}. Marked as paid: ${total} to ${to} for ${days}. You're all square.`,
+      news: `${member.name} says they paid ${total} to ${to} for ${days}`,
     };
   }
 
@@ -116,8 +141,20 @@ export class CheckInService {
   private async progress(pact: Pact, member: Member, weekStart: string): Promise<string> {
     const mine = (await this.store.listCheckIns(pact.id, weekStart)).filter((c) => c.memberId === member.id);
     const total = DAYS.filter((d) => pact.week[d].slot !== 'optional').length;
-    const targets = new Set(mine.filter((c) => c.status === 'swapped').map((c) => c.swappedTo));
-    const done = mine.filter((c) => c.status === 'done' && (pact.week[dayOf(c.date)].slot !== 'optional' || targets.has(c.date))).length;
+    const done = mine.filter((c) => isDone(c) && isRequired(pact, c.date, mine)).length;
     return `That's ${Math.min(done, total)} of ${total} required days done this week.`;
   }
+}
+
+/** "$10" or "$10 and ₹500", for a list of misses. */
+export function totals(misses: CheckIn[]): string {
+  const sum = new Map<string, number>();
+  for (const c of misses) if (c.owed) sum.set(c.owed.currency, (sum.get(c.owed.currency) ?? 0) + c.owed.amount);
+  return [...sum].map(([cur, n]) => formatMoney(n, cur)).join(' and ') || 'nothing';
+}
+
+/** The IOU for a member missing a day: their own stake, to the charity their payee picked. */
+export function iou(pact: Pact, member: Member): NonNullable<CheckIn['owed']> {
+  const to = payee(pact, member);
+  return { amount: member.stake.amount, currency: member.stake.currency, charity: to.charity.name, ...(to.charity.url ? { charityUrl: to.charity.url } : {}) };
 }
