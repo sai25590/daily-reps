@@ -311,7 +311,7 @@ describe('replies through the outbox', () => {
     const event = { kind: 'message' as const, messageId: 'wamid.IN', from: SAI, timestamp: '1700000000', type: 'text', text: 'help' };
     await runner.submit('inbox', 'message:wamid.IN', event);
     await runner.drain();
-    expect(whatsapp.sendText).toHaveBeenCalledWith(SAI, expect.stringContaining("Here's what I understand"));
+    expect(whatsapp.sendText).toHaveBeenCalledWith(SAI, expect.stringContaining("Here's what I understand"), undefined);
     expect(await store.getMessage('wamid.X')).toMatchObject({ template: 'text', requestId: 'reply:wamid.IN' });
     expect(whatsapp.sendTemplate).not.toHaveBeenCalled();
   });

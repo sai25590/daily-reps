@@ -17,6 +17,7 @@ import { MemoryStore } from './store/memory';
 import type { Store } from './store/types';
 import { WhatsAppClient } from './whatsapp/client';
 import type { OutboundNotification } from './whatsapp/types';
+import { TodoConversation } from './todo/conversation';
 import { createHandlers } from './work/handlers';
 import { WorkRunner } from './work/runner';
 
@@ -39,8 +40,19 @@ async function main() {
   const coach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL) : unconfiguredCoach;
   // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
   let conversation: Conversation | undefined;
-  const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger, conversation: () => conversation! }), logger);
+  let todoConversation: TodoConversation | undefined;
+  const numbers = { reps: config.WHATSAPP_PHONE_NUMBER_ID, todo: config.WHATSAPP_TODO_PHONE_NUMBER_ID };
+  const handlers = createHandlers({
+    store,
+    whatsapp,
+    logger,
+    numbers,
+    conversation: () => conversation!,
+    ...(numbers.todo ? { todoConversation: () => todoConversation! } : {}),
+  });
+  const runner = new WorkRunner(store, handlers, logger);
   const enqueue = (id: string, n: OutboundNotification) => runner.submit('outbox', id, n);
+  if (numbers.todo) todoConversation = new TodoConversation(enqueue, logger);
   const notifier = new Notifier(store, enqueue, {
     language: config.TEMPLATE_LANGUAGE,
     partnerUpdate: config.PARTNER_UPDATE_TEMPLATE,
@@ -56,7 +68,7 @@ async function main() {
 
   const app = buildServer({ config, runner, store, plans, cards, routine, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
-  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off' }, 'started');
+  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off' }, 'started');
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down');

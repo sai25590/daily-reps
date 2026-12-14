@@ -1,3 +1,5 @@
+import type { Line } from './lines';
+
 // Subset of the WhatsApp Cloud API webhook payload that this service consumes.
 // https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/payload-examples
 
@@ -52,6 +54,8 @@ export type InboundEvent =
       kind: 'message';
       messageId: string;
       from: string;
+      /** Which of the business's numbers it was sent to (Meta's phone number id); picks the line. */
+      phoneNumberId?: string;
       timestamp: string;
       type: string;
       text?: string;
@@ -68,6 +72,8 @@ export type OutboundNotification = {
   requestId: string;
   to: string;
   reference?: string;
+  /** Which number sends it. Default: workouts. */
+  line?: Line;
 } & ({ template: TemplateMessage; text?: never; buttons?: never } | { text: string; buttons?: ReplyButton[]; template?: never });
 
 /** A reply button: `id` comes back when tapped (at most 256 characters), `title` is shown (at most 20). */
@@ -109,6 +115,7 @@ export function extractEvents(payload: WebhookPayload): Array<{ dedupeId: string
             kind: 'message',
             messageId: m.id,
             from: m.from,
+            ...(v.metadata?.phone_number_id ? { phoneNumberId: v.metadata.phone_number_id } : {}),
             timestamp: m.timestamp,
             type: m.type,
             text: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title,

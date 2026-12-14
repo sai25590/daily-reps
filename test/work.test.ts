@@ -33,7 +33,7 @@ describe('work runner', () => {
     const { store, whatsapp, runner } = setup();
     expect(await runner.submit('outbox', 'r1', notification)).toBe(true);
     await runner.drain();
-    expect(whatsapp.sendTemplate).toHaveBeenCalledWith('15551234567', notification.template);
+    expect(whatsapp.sendTemplate).toHaveBeenCalledWith('15551234567', notification.template, undefined);
     expect(await store.getMessage('wamid.1')).toMatchObject({ to: '15551234567', requestId: 'r1' });
     expect(await store.getWork('outbox', 'r1')).toMatchObject({ state: 'done', attempts: 1 });
   });

@@ -111,6 +111,23 @@ The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and 
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
 
+### 1.3 A second number for the daily to-do list (optional)
+
+The app can answer on a second number of the same WhatsApp Business Account. That number is for the daily to-do list built from your calendar and inbox, which is being built now; until it's finished, the number only replies with a short note. People get it as a separate chat, so:
+- workout cards and to-do lists don't mix in one thread, and each number has its own name and picture;
+- `STOP` on one number doesn't stop the other;
+- the 24-hour window (when the app may send plain text instead of a template) is counted per number, because Meta counts it per number.
+
+The same app, webhook, access token and templates serve both numbers: Meta's webhook says which number each message was sent to, and the app routes it.
+
+1. **Get a number** that isn't registered on the WhatsApp or WhatsApp Business phone app and can receive a text or a call for the verification code. A cheap prepaid SIM or a virtual number works.
+2. In the developer dashboard → WhatsApp → **API Setup**, under the phone number list, choose **Add phone number**. Enter a display name (it can't contain "WhatsApp"), then the number and the code Meta sends to it. Meta reviews the display name; the number works for testing meanwhile. Until your business is verified, a WhatsApp Business Account can have two numbers, which is enough here.
+3. Pick the new number in API Setup's **From** list and copy its **Phone number ID** (the long ID shown under it, not the phone number). Put it in `.env` as `WHATSAPP_TODO_PHONE_NUMBER_ID`.
+4. Nothing else changes in Meta: the system user's token (1, step 4) covers every number in the WABA, the webhook is per app and already receives both numbers' messages, and templates belong to the WABA, so both numbers can use them.
+5. In Azure: `azd env set WHATSAPP_TODO_PHONE_NUMBER_ID <id>` then `azd provision` (the number is an app setting in `infra/`, so a plain deploy doesn't pick it up). Then send `hi` to the new number: the reply comes from that number.
+
+Leave `WHATSAPP_TODO_PHONE_NUMBER_ID` empty to keep the to-do line off; everything then works as before.
+
 ## 2. Run locally
 
 ### 2.1 Create `.env`
@@ -124,7 +141,8 @@ npm install
 
 | Key | Where it comes from | What it's for |
 |---|---|---|
-| `WHATSAPP_PHONE_NUMBER_ID` | Meta → API Setup | Which WhatsApp number sends the messages |
+| `WHATSAPP_PHONE_NUMBER_ID` | Meta → API Setup | Which WhatsApp number sends the workout messages |
+| `WHATSAPP_TODO_PHONE_NUMBER_ID` | Optional. Meta → API Setup, the second number (1.3) | Which number sends the daily to-do list and answers messages sent to it. Empty: the to-do line is off |
 | `WHATSAPP_ACCESS_TOKEN` | Meta → API Setup (temporary) or a system user (permanent) | **Meta** authenticates *this server* with it on every send |
 | `WHATSAPP_APP_SECRET` | Meta → App settings → Basic | The server checks that incoming webhooks really come from Meta |
 | `WHATSAPP_VERIFY_TOKEN` | **You make it up** (random string) | Meta sends it once, when you register the webhook URL, to prove the URL is yours. Paste the same value into Meta's **Verify token** field |
@@ -543,9 +561,12 @@ src/
   routine/              service.ts: on each tick, evening reminders, closing days into misses, Sunday summaries
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
                         service.ts: generate, save edits, fill in missing weeks on each tick
-  work/                 handlers.ts: what to do with an inbox / outbox item (sends templates and text replies)
+  todo/                 conversation.ts: messages to the to-do number (1.3)
+  work/                 handlers.ts: what to do with an inbox / outbox item (sends templates and text replies,
+                        routes each message to the workouts or to-do conversation by the number it was sent to)
                         runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
-  whatsapp/             Graph API client (retry/backoff), webhook types, signature check
+  whatsapp/             Graph API client (retry/backoff), webhook types, signature check;
+                        lines.ts: the two numbers (workouts, to-do) and per-number contact ids
   store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)
