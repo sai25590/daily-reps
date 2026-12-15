@@ -43,9 +43,11 @@ export class WhatsAppClient {
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
+  // `from` is the sending number's phone number id; by default the one in the options (workouts).
+
   /** Send an approved template (works outside the 24h customer-service window). Returns the wamid. */
-  sendTemplate(to: string, template: TemplateMessage): Promise<string> {
-    return this.send({
+  sendTemplate(to: string, template: TemplateMessage, from?: string): Promise<string> {
+    return this.send(from, {
       messaging_product: 'whatsapp',
       to,
       type: 'template',
@@ -57,13 +59,27 @@ export class WhatsAppClient {
     });
   }
 
-  /** Send free-form text (only allowed within 24h of the user's last message). Returns the wamid. */
-  sendText(to: string, body: string): Promise<string> {
-    return this.send({ messaging_product: 'whatsapp', to, type: 'text', text: { body } });
+  /** Send text with up to 3 reply buttons (only allowed within 24h of the user's last message). Returns the wamid. */
+  sendButtons(to: string, body: string, buttons: Array<{ id: string; title: string }>, from?: string): Promise<string> {
+    return this.send(from, {
+      messaging_product: 'whatsapp',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: body.slice(0, 1024) },
+        action: { buttons: buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: b.title.slice(0, 20) } })) },
+      },
+    });
   }
 
-  private async send(payload: unknown): Promise<string> {
-    const url = `https://graph.facebook.com/${this.opts.graphApiVersion}/${this.opts.phoneNumberId}/messages`;
+  /** Send free-form text (only allowed within 24h of the user's last message). Returns the wamid. */
+  sendText(to: string, body: string, from?: string): Promise<string> {
+    return this.send(from, { messaging_product: 'whatsapp', to, type: 'text', text: { body } });
+  }
+
+  private async send(from: string | undefined, payload: unknown): Promise<string> {
+    const url = `https://graph.facebook.com/${this.opts.graphApiVersion}/${from ?? this.opts.phoneNumberId}/messages`;
     let lastError: WhatsAppApiError | undefined;
 
     for (let attempt = 1; attempt <= this.maxAttempts; attempt++) {

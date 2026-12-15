@@ -7,6 +7,12 @@ const schema = z
 
     GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v23.0'),
     WHATSAPP_PHONE_NUMBER_ID: z.string().min(1),
+    // The second number, for the daily to-do list (README 1.3). Empty = the to-do line is off.
+    WHATSAPP_TODO_PHONE_NUMBER_ID: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => v || undefined),
     WHATSAPP_ACCESS_TOKEN: z.string().min(1),
     WHATSAPP_APP_SECRET: z.string().min(1),
     WHATSAPP_VERIFY_TOKEN: z.string().min(1),
@@ -23,7 +29,11 @@ const schema = z
     PLANNER_MODEL: z.string().trim().default('gpt-5.5'),
 
     // The morning card template, as named and approved in WhatsApp Manager (README 1.1).
-    MORNING_CARD_TEMPLATE: z.string().trim().min(1).default('morning_card'),
+    MORNING_CARD_TEMPLATE: z.string().trim().min(1).default('workout_card'),
+    // Templates for messages the app starts outside the 24-hour window (README 1.2). Inside it, plain text is sent.
+    PARTNER_UPDATE_TEMPLATE: z.string().trim().min(1).default('partner_update'),
+    EVENING_REMINDER_TEMPLATE: z.string().trim().min(1).default('evening_reminder'),
+    WEEKLY_SUMMARY_TEMPLATE: z.string().trim().min(1).default('weekly_summary'),
     // The language the templates were approved in: "en" is English, "en_US" is English (US).
     TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),
 

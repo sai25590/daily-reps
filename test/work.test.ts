@@ -10,7 +10,7 @@ function setup(sendTemplate: () => Promise<string> = async () => 'wamid.1') {
   let clock = new Date('2026-12-07T06:30:00Z');
   const now = () => clock;
   const store = new MemoryStore(now);
-  const whatsapp = { sendTemplate: vi.fn(sendTemplate), sendText: vi.fn(async () => 'wamid.t') };
+  const whatsapp = { sendTemplate: vi.fn(sendTemplate), sendText: vi.fn(async () => 'wamid.t'), sendButtons: vi.fn(async () => 'wamid.b') };
   const runner = new WorkRunner(store, createHandlers({ store, whatsapp, logger: silentLogger }), silentLogger, {
     now,
     maxAttempts: 3,
@@ -33,7 +33,7 @@ describe('work runner', () => {
     const { store, whatsapp, runner } = setup();
     expect(await runner.submit('outbox', 'r1', notification)).toBe(true);
     await runner.drain();
-    expect(whatsapp.sendTemplate).toHaveBeenCalledWith('15551234567', notification.template);
+    expect(whatsapp.sendTemplate).toHaveBeenCalledWith('15551234567', notification.template, undefined);
     expect(await store.getMessage('wamid.1')).toMatchObject({ to: '15551234567', requestId: 'r1' });
     expect(await store.getWork('outbox', 'r1')).toMatchObject({ state: 'done', attempts: 1 });
   });

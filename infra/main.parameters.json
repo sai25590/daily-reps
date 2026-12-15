@@ -7,6 +7,7 @@
     "principalId": { "value": "${AZURE_PRINCIPAL_ID=}" },
     "graphApiVersion": { "value": "${GRAPH_API_VERSION=v23.0}" },
     "whatsappPhoneNumberId": { "value": "${WHATSAPP_PHONE_NUMBER_ID}" },
+    "whatsappTodoPhoneNumberId": { "value": "${WHATSAPP_TODO_PHONE_NUMBER_ID=}" },
     "whatsappAccessToken": { "value": "${WHATSAPP_ACCESS_TOKEN}" },
     "whatsappAppSecret": { "value": "${WHATSAPP_APP_SECRET}" },
     "whatsappVerifyToken": { "value": "${WHATSAPP_VERIFY_TOKEN}" },

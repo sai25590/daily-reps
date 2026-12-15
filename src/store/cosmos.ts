@@ -3,7 +3,7 @@ import type { TokenCredential } from '@azure/identity';
 import type { CheckIn } from '../checkin/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
-import type { Box, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import type { Box, ChatTurn, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /**
@@ -205,6 +205,20 @@ export class CosmosStore implements Store {
     return resource;
   }
 
+  saveChat(phone: string, chat: ChatTurn[]): Promise<void> {
+    return mutate<ContactRecord>(this.contacts, phone, { id: phone, optedOut: false }, (c) => ({ ...c, chat }));
+  }
+
+  async listOwed(pactId: string): Promise<CheckIn[]> {
+    const { resources } = await this.checkIns.items
+      .query<CheckIn>({
+        query: 'SELECT * FROM c WHERE c.pactId = @pact AND c["status"] = "missed" AND NOT IS_DEFINED(c.owed.paidAt) ORDER BY c.date',
+        parameters: [{ name: '@pact', value: pactId }],
+      })
+      .fetchAll();
+    return resources.map(clean);
+  }
+
   async putCheckIn(c: CheckIn): Promise<void> {
     await this.checkIns.items.upsert(c);
   }
@@ -219,10 +233,13 @@ export class CosmosStore implements Store {
         ],
       })
       .fetchAll();
-    return resources.map(({ id, pactId, memberId, date, weekStart, status, swappedTo, at, via, messageId }) => ({
-      id, pactId, memberId, date, weekStart, status, at, via, messageId, ...(swappedTo ? { swappedTo } : {}),
-    }));
+    return resources.map(clean);
   }
+}
+
+/** A check-in without Cosmos's system fields. */
+function clean({ id, pactId, memberId, date, weekStart, status, swappedTo, owed, at, via, messageId }: CheckIn): CheckIn {
+  return { id, pactId, memberId, date, weekStart, status, at, via, messageId, ...(swappedTo ? { swappedTo } : {}), ...(owed ? { owed } : {}) };
 }
 
 async function mutate<T extends { id: string }>(container: Container, id: string, initial: T, fn: (cur: T) => T, attempts = 5) {
