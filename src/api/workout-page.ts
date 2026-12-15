@@ -38,8 +38,8 @@ const STYLE = `
   .detail { margin: 6px 0 0 38px; }
   .label { margin: 2px 0 0 38px; color: var(--muted); font-size: 14px; }
   .detail { font-weight: 600; }
-  .clips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
-  .clips figure { margin: 0; }
+  .clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+  .clips figure { margin: 0; min-width: 0; }
   .clips figure:only-child { grid-column: 1 / -1; }
   .clips img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--note-bg); border-radius: 8px; }
   figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
