@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14B8A6"/>
+      <stop offset="1" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+
+  <!-- App tile -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- The loop: a 300° circular arrow -->
+  <path d="M352.4 141.1 A150 150 0 1 1 204.7 115"
+        fill="none" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round"/>
+  <polygon points="244,100 209,156 182,81" fill="#FFFFFF" stroke="#FFFFFF"
+           stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- Checkmark: the habit done -->
+  <path d="M194 262 L238 304 L320 212"
+        fill="none" stroke="#FDE68A" stroke-width="36"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

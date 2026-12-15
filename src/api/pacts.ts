@@ -48,7 +48,7 @@ export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiD
     return reply
       .type('text/html; charset=utf-8')
       .header('Cache-Control', 'public, max-age=3600')
-      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+      .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
       .send(privacy);
   });
 
