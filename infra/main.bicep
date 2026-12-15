@@ -62,3 +62,4 @@ output WEBHOOK_URL string = '${resources.outputs.apiUrl}/webhooks/whatsapp'
 output COSMOS_ENDPOINT string = resources.outputs.cosmosEndpoint
 output KEY_VAULT_NAME string = resources.outputs.keyVaultName
 output AZURE_OPENAI_ENDPOINT string = resources.outputs.openAiEndpoint
+output EXERCISE_GIFS_URL string = resources.outputs.exerciseGifsUrl

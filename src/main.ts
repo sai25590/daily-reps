@@ -2,7 +2,9 @@ import './telemetry'; // keep first
 import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
+import { WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
+import { Catalog } from './exercise/catalog';
 import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
 import { Conversation } from './chat/conversation';
 import { CheckInService } from './checkin/service';
@@ -62,13 +64,24 @@ async function main() {
   conversation = new Conversation(store, new CheckInService(store), coach, notifier, enqueue, logger);
   const routine = new RoutineService(store, notifier, logger);
 
-  const plans = new PlanService(store, openai ? new GptPlanner(openai, config.PLANNER_MODEL) : unconfiguredPlanner, logger);
+  const catalog = Catalog.load();
+  const planner = openai ? new GptPlanner(openai, config.PLANNER_MODEL, catalog) : unconfiguredPlanner;
+  const plans = new PlanService(store, planner, logger, undefined, catalog);
 
-  const cards = new CardService(store, runner, { name: config.MORNING_CARD_TEMPLATE, language: config.TEMPLATE_LANGUAGE }, logger);
+  const cards = new CardService(
+    store,
+    runner,
+    {
+      name: config.MORNING_CARD_TEMPLATE,
+      language: config.TEMPLATE_LANGUAGE,
+      ...(config.CARD_LINK_BUTTON ? { links: new WorkoutLinks(config.API_KEY) } : {}),
+    },
+    logger,
+  );
 
-  const app = buildServer({ config, runner, store, plans, cards, routine, logger });
+  const app = buildServer({ config, runner, store, plans, cards, routine, catalog, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
-  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off' }, 'started');
+  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off', exercises: catalog.size }, 'started');
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down');

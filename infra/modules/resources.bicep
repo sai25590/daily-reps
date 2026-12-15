@@ -21,6 +21,7 @@ var roles = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd' // Cognitive Services OpenAI User: call models, nothing else
+  blobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe' // Storage Blob Data Contributor: upload the GIFs
 }
 
 // ---------- Monitoring ----------
@@ -222,6 +223,44 @@ resource openAiUserYou 'Microsoft.Authorization/roleAssignments@2022-04-01' = if
   }
 }
 
+// ---------- Exercise GIFs (README 4) ----------
+// The how-to GIFs the workout page shows. Anyone with a GIF's exact URL can load it (the page needs that);
+// the container can't be listed. Uploaded once by scripts/import-exercises.ts with your az login identity.
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'st${resourceToken}'
+  location: location
+  tags: tags
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: true
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
+resource gifContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'exercise-gifs'
+  properties: { publicAccess: 'Blob' }
+}
+
+resource blobDataYou 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  scope: storage
+  name: guid(storage.id, principalId, roles.blobDataContributor)
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.blobDataContributor)
+  }
+}
+
 // ---------- Container Apps ----------
 resource cae 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'cae-${resourceToken}'
@@ -325,3 +364,4 @@ output apiUrl string = 'https://${api.outputs.fqdn}'
 output cosmosEndpoint string = cosmos.properties.documentEndpoint
 output keyVaultName string = kv.name
 output openAiEndpoint string = openai.properties.endpoint
+output exerciseGifsUrl string = '${storage.properties.primaryEndpoints.blob}${gifContainer.name}'

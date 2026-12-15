@@ -1,6 +1,8 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import { WorkoutLinks } from '../card/link';
 import type { CardService } from '../card/service';
 import type { Config } from '../config';
+import { Catalog } from '../exercise/catalog';
 import type { Logger } from '../logger';
 import type { PlanService } from '../plan/service';
 import type { RoutineService } from '../routine/service';
@@ -13,6 +15,7 @@ import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
 import { registerPlanRoutes } from './plans';
 import { registerWebhookRoutes } from './webhook';
+import { registerWorkoutPageRoutes } from './workout-page';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -23,10 +26,12 @@ declare module 'fastify' {
 export interface ApiDeps {
   config: Pick<Config, 'WHATSAPP_APP_SECRET' | 'WHATSAPP_VERIFY_TOKEN' | 'API_KEY'>;
   runner: Pick<WorkRunner, 'submit' | 'sweep'>;
-  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact'>;
+  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact' | 'getPlan'>;
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
+  /** The exercise library, for the workout page's GIFs and the setup page's exercise suggestions. Default: empty. */
+  catalog?: Catalog;
   logger: Logger;
 }
 
@@ -56,5 +61,6 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerPactRoutes(app, deps);
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
+  registerWorkoutPageRoutes(app, { links: new WorkoutLinks(deps.config.API_KEY), catalog: deps.catalog ?? Catalog.empty, store: deps.store });
   return app;
 }

@@ -179,6 +179,8 @@
 </main>
 
 <datalist id="zones"></datalist>
+<!-- The exercise library's names (README 3.7): picking one gives the exercise its GIF on the workout page. -->
+<datalist id="exercise-library"></datalist>
 
 <script>
 (() => {
@@ -448,6 +450,7 @@
     if (res.status !== 200) { flash('Could not load the plans (HTTP ' + res.status + ').'); return; }
     wk = { pact, data: res.data, week: week || res.data.current };
     renderWorkouts();
+    loadLibrary();
   }
 
   function renderWorkouts() {
@@ -481,6 +484,18 @@
     renderWorkouts();
   }
 
+  /** Fill the exercise suggestions once per visit. Without a library (or on any error) there are none. */
+  let libraryLoaded = false;
+  async function loadLibrary() {
+    if (libraryLoaded) return;
+    libraryLoaded = true;
+    try {
+      const res = await api('GET', '/api/exercises');
+      if (res.status !== 200) return;
+      $('exercise-library').replaceChildren(...res.data.exercises.map((e) => h('option', { value: e.name })));
+    } catch { /* suggestions are optional */ }
+  }
+
   function renderDays() {
     const box = $('w-days');
     box.replaceChildren();
@@ -494,7 +509,8 @@
       const exercises = h('div', {},
         day.exercises.map((ex, j) =>
           h('div', { class: 'ex' },
-            field(p + '.exercises.' + j + '.name', j ? '' : 'Exercise', input(p + '.exercises.' + j + '.name', ex.name, set((v) => (ex.name = v)), { maxlength: 80, 'aria-label': 'Exercise ' + (j + 1) })),
+            // A changed name drops the library id; on save the app looks the new name up in the library.
+            field(p + '.exercises.' + j + '.name', j ? '' : 'Exercise', input(p + '.exercises.' + j + '.name', ex.name, set((v) => { ex.name = v; delete ex.exerciseId; }), { maxlength: 80, list: 'exercise-library', 'aria-label': 'Exercise ' + (j + 1) })),
             field(p + '.exercises.' + j + '.detail', j ? '' : 'Sets, reps or time, and a cue', input(p + '.exercises.' + j + '.detail', ex.detail, set((v) => (ex.detail = v)), { maxlength: 160, 'aria-label': 'Exercise ' + (j + 1) + ' detail' })),
             h('button', { type: 'button', class: 'link', style: j ? '' : 'margin-top:22px', onclick: () => { day.exercises.splice(j, 1); markDirty(); renderDays(); } }, 'Remove'))));
       box.append(h('div', { class: 'card day-card' },

@@ -61,7 +61,7 @@ export class CardService {
         const day = plan.days[dayOf(swapped ? swapped.date : date)];
         if (!swapped && !wantsCard(pact.week[dayOf(date)].slot, day)) continue;
 
-        const card = buildCard(this.template, pact, member, date, day, id, swapped ? SWAPPED_KIND : undefined);
+        const card = buildCard(this.template, pact, member, date, day, id, swapped ? SWAPPED_KIND : undefined, swapped?.date);
         if (await this.runner.submit('outbox', id, card)) {
           result.queued++;
           this.logger.info({ pact: pact.id, member: member.id, date }, 'morning card queued');

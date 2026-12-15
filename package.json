@@ -13,7 +13,8 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "import-exercises": "tsx --env-file-if-exists=.env scripts/import-exercises.ts"
   },
   "dependencies": {
     "@azure/cosmos": "^4.10.3",

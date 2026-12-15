@@ -8,7 +8,8 @@ import { DAYS, type Day } from '../pact/model';
 export interface PlannedDay {
   title: string;
   minutes: number;
-  exercises: Array<{ name: string; detail: string }>;
+  /** `exerciseId` is the exercise library entry (src/exercise/catalog.ts) whose GIF the workout page shows. */
+  exercises: Array<{ name: string; detail: string; exerciseId?: string }>;
   /** Form cues, easier or harder versions, anything else worth saying. */
   notes: string;
 }
@@ -35,6 +36,7 @@ export const planId = (pactId: string, weekStart: string) => `${pactId}.${weekSt
 const exercise = z.object({
   name: z.string().trim().min(1, 'Name the exercise').max(80),
   detail: z.string().trim().max(160).default(''),
+  exerciseId: z.string().trim().max(64).optional(),
 });
 
 export const plannedDay = z.object({
