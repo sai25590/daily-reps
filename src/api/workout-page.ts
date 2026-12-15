@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { dayOf } from '../card/card';
 import type { WorkoutLinks } from '../card/link';
-import type { Catalog } from '../exercise/catalog';
+import type { Catalog, Exercise } from '../exercise/catalog';
 import { mondayOf, planId, type PlannedDay } from '../plan/model';
 import type { Store } from '../store/types';
 
@@ -31,17 +31,24 @@ const STYLE = `
   .muted { color: var(--muted); font-size: 15px; }
   h1 { font-size: 24px; margin: 8px 0 2px; }
   ol { list-style: none; margin: 16px 0 0; padding: 0; }
-  li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  li.ex { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
   .name { display: flex; gap: 10px; align-items: baseline; font-weight: 650; font-size: 19px; }
   .num { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--card);
     display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
   .detail { margin: 6px 0 0 38px; }
-  .anim { display: block; width: 100%; max-width: 480px; aspect-ratio: 3 / 2; object-fit: contain; margin: 12px auto 0;
-    background: var(--note-bg); border-radius: 8px; }
-  details { margin: 10px 0 0 38px; }
+  .label { margin: 2px 0 0 38px; color: var(--muted); font-size: 14px; }
+  .detail { font-weight: 600; }
+  .clips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 0; }
+  .clips figure { margin: 0; }
+  .clips figure:only-child { grid-column: 1 / -1; }
+  .clips img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--note-bg); border-radius: 8px; }
+  figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
+  .summary { margin: 10px 0 0; }
+  details { margin: 8px 0 0; }
   summary { cursor: pointer; color: var(--accent); font-weight: 600; }
-  details ol { margin: 6px 0 0; padding-left: 20px; list-style: decimal; }
-  details li { background: none; border: none; border-radius: 0; padding: 2px 0; margin: 0; }
+  ol.steps { margin: 6px 0 0; padding-left: 22px; list-style: decimal; }
+  ol.steps li { margin: 4px 0; }
+  .tip { margin: 8px 0 0; font-size: 15px; }
   .notes { background: var(--note-bg); border-radius: 10px; padding: 12px 14px; margin-top: 4px; }
 `;
 
@@ -68,19 +75,36 @@ ${body}
   };
 }
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** "Bodyweight Squat · Strength · quadriceps, glutes": the library's title when the plan calls it something else, then kind and muscles. */
+function labelOf(ex: Exercise, planName: string): string {
+  const title = ex.title.toLowerCase() === planName.trim().toLowerCase() ? '' : ex.title;
+  return [title, cap(ex.category), ex.muscles.slice(0, 3).join(', ')].filter(Boolean).join(' · ');
+}
+
+/** The AI animation and, when there is one, the crossfade of the real photos, side by side. */
+function clips(ex: Exercise, planName: string): string {
+  const img = (src: string, alt: string) => `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer">`;
+  return `<div class="clips">
+<figure>${img(ex.media, `Animation of ${planName}`)}<figcaption>Animated (AI-made)</figcaption></figure>
+${ex.fade ? `<figure>${img(ex.fade, `Real photos of ${planName}`)}<figcaption>Real photos</figcaption></figure>` : ''}
+</div>`;
+}
+
 /** One day of a plan, an exercise to a block, each with its animation and steps when it's from the exercise library. */
 export function renderWorkout(pactName: string, date: string, day: PlannedDay, catalog: Catalog) {
   const items = day.exercises
     .map((e, i) => {
       const ex = catalog.byId(e.exerciseId);
-      const steps = ex?.instructions.length
-        ? `<details><summary>How to</summary><ol>${ex.instructions.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>`
-        : '';
-      return `<li>
+      return `<li class="ex">
 <div class="name"><span class="num">${i + 1}</span><span>${esc(e.name)}</span></div>
+${ex ? `<p class="label">${esc(labelOf(ex, e.name))}</p>` : ''}
 ${e.detail ? `<p class="detail">${esc(e.detail)}</p>` : ''}
-${ex ? `<img class="anim" src="${esc(ex.media)}" alt="How to do ${esc(e.name)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
-${steps}
+${ex ? clips(ex, e.name) : ''}
+${ex?.summary ? `<p class="summary">${esc(ex.summary)}</p>` : ''}
+${ex?.steps.length ? `<details><summary>How to do it</summary><ol class="steps">${ex.steps.map((s) => `<li>${s.name ? `<b>${esc(s.name)}.</b> ` : ''}${esc(s.detail)}</li>`).join('')}</ol></details>` : ''}
+${ex?.tip ? `<p class="tip"><b>Tip:</b> ${esc(ex.tip)}</p>` : ''}
 </li>`;
     })
     .join('\n');

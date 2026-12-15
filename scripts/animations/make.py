@@ -4,8 +4,9 @@ For each bodyweight exercise in free-exercise-db (public domain) that has its tw
   1. download the photos;
   2. ask gpt-image-2.5-sunburst (Azure OpenAI) for the photo halfway between them;
   3. fill in smooth frames start -> middle -> end with RIFE (free AI frame interpolation, runs on this PC);
-  4. save a looping animated WebP: hold, move, hold, move back.
-Then write review.html, which shows every animation next to its photos.
+  4. save a looping animated WebP: hold, move, hold, move back (<id>.webp);
+  5. also save a crossfade of the two real photos, no AI and free (<id>.fade.webp).
+Then write review.html, which shows both next to the photos.
 
   python -I scripts/animations/make.py --rife <rife-ncnn-vulkan folder> [--only id,id] [--no-foundry] [--limit N]
 
@@ -155,9 +156,9 @@ def encode(seq: list[Path], work: Path, dest: Path):
     tmp.replace(dest)
 
 
-def make(ex: dict, rife_dir: Path, foundry: Foundry | None):
-    eid = ex["id"]
-    work = WORK / eid
+def prepare(ex: dict) -> tuple[Path, list[Path], tuple[int, int], Path, Path]:
+    """Download the two photos and scale them to the animation size. Returns work dir, photos, size, start, end."""
+    work = WORK / ex["id"]
     work.mkdir(parents=True, exist_ok=True)
     photos = [fetch(f"{RAW}/exercises/{p}", DATASET / "photos" / p) for p in ex["images"][:2]]
     w0, h0 = Image.open(photos[0]).size
@@ -165,6 +166,27 @@ def make(ex: dict, rife_dir: Path, foundry: Foundry | None):
     a, b = work / "start.png", work / "end.png"
     for src, dst in zip(photos, (a, b)):
         Image.open(src).convert("RGB").resize(size, Image.LANCZOS).save(dst)
+    return work, photos, size, a, b
+
+
+def make_fade(ex: dict):
+    """The no-AI version: the two real photos fading into each other, same timing as the animation."""
+    work, _, _, a, b = prepare(ex)
+    fades = work / "fade"
+    fades.mkdir(exist_ok=True)
+    ia, ib = Image.open(a), Image.open(b)
+    moves = []
+    for i in range(1, 2 * STEPS + 2):
+        f = fades / f"{i:02d}.png"
+        Image.blend(ia, ib, i / (2 * STEPS + 2)).save(f)
+        moves.append(f)
+    encode([a] * HOLD + moves + [b] * HOLD + moves[::-1], work, OUT / f"{ex['id']}.fade.webp")
+
+
+def make(ex: dict, rife_dir: Path, foundry: Foundry | None):
+    eid = ex["id"]
+    work, photos, size, a, b = prepare(ex)
+    w0, h0 = Image.open(photos[0]).size
 
     blocked = work / "blocked"  # the filter refused this one before: don't pay for it again
     if foundry and not blocked.exists() and not (work / "middle_full.png").exists():
@@ -185,21 +207,22 @@ def make(ex: dict, rife_dir: Path, foundry: Foundry | None):
     shutil.copy(b, OUT / f"{eid}.end.png")
     if (work / "middle.png").exists() and not blocked.exists():
         shutil.copy(work / "middle.png", OUT / f"{eid}.middle.png")
+    make_fade(ex)
 
 
 def review(all_ex: list[dict]):
     done = [e for e in all_ex if (OUT / f"{e['id']}.webp").exists()]
     cards = "\n".join(
         f"""<section id="{html.escape(e['id'])}"><h2>{html.escape(e['name'])} <small>{html.escape(e['id'])} · {(OUT / f"{e['id']}.webp").stat().st_size // 1024} KB{' · <b>no middle pose (content filter): plain interpolation</b>' if (WORK / e['id'] / 'blocked').exists() else ''}</small></h2>
-<div class="row"><img class="anim" src="{html.escape(e['id'])}.webp" loading="lazy">
+<div class="row"><img class="anim" src="{html.escape(e['id'])}.webp" loading="lazy"><img class="anim" src="{html.escape(e['id'])}.fade.webp" loading="lazy">
 <div class="src">{''.join(f'<img src="{html.escape(e["id"])}.{k}.png" loading="lazy">' for k in ("start", "middle", "end") if (OUT / f"{e['id']}.{k}.png").exists())}</div></div></section>"""
         for e in done
     )
     (OUT / "review.html").write_text(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Exercise animations: review</title>
 <style>body{{font:15px system-ui;margin:20px;background:#f6f5f2}} section{{background:#fff;border-radius:10px;padding:12px;margin-bottom:12px}}
 h2{{margin:0 0 8px;font-size:17px}} small{{color:#777;font-weight:400;font-size:12px}} .row{{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}}
-.anim{{width:360px;border-radius:6px}} .src img{{width:150px;margin-right:6px;border-radius:4px}}</style></head>
-<body><h1>Exercise animations: {len(done)} of {len(all_ex)}</h1><p>Left: the animation. Right: start photo, the generated middle pose, end photo.
+.anim{{width:320px;border-radius:6px}} .src img{{width:150px;margin-right:6px;border-radius:4px}}</style></head>
+<body><h1>Exercise animations: {len(done)} of {len(all_ex)}</h1><p>Left: the AI animation. Next: the crossfade of the real photos (no AI). Right: start photo, the generated middle pose, end photo.
 Note the id of any that look wrong.</p>{cards}</body></html>""", encoding="utf-8")
 
 
@@ -218,6 +241,8 @@ def main():
     made = failed = 0
     for i, ex in enumerate(todo, 1):
         if (OUT / f"{ex['id']}.webp").exists() and not args.only:
+            if not (OUT / f"{ex['id']}.fade.webp").exists():
+                make_fade(ex)  # made before crossfades existed: add just that, free
             continue
         if args.limit and made >= args.limit:
             break

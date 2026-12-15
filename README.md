@@ -43,7 +43,7 @@ Every morning the app sends each pact member that day's workout. The app starts 
 
 Meta allows no line breaks inside a blank, so the card's layout (blank lines, a bold title line) comes from the fixed text around the blanks, and the exercises in `{{5}}` are numbered ①, ②, ③ so each one stands out. In WhatsApp, `*text*` shows as **bold**.
 
-The card's first button, **Show me how**, opens the day as a web page: one block per exercise with its sets, reps and cue, a looping animation showing how it's done and the steps in words (once the exercise library is imported, 3.7), and the day's notes. It's a link, not media, so nothing is saved on the phone; the page lives in the browser for a while and that's all. Each link ends in a signed code (`/w/<code>`) that names the pact and day, can't be guessed or edited, and works for two weeks.
+The card's first button, **Show me how**, opens the day as a web page: one block per exercise with its sets, reps and cue, two short looping clips side by side, an AI-made animation and the real photos fading into each other, plus a one-line summary, named steps and a form tip (once the exercise library is imported, 3.7), and the day's notes. It's a link, not media, so nothing is saved on the phone; the page lives in the browser for a while and that's all. Each link ends in a signed code (`/w/<code>`) that names the pact and day, can't be guessed or edited, and works for two weeks.
 
 1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
 2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. (A first draft that opened with "Good morning" was flagged as Marketing.)
@@ -316,7 +316,7 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | `POST /api/pacts/:id/plans/:monday/generate` | The AI planner writes that week. Body `{ "version": "..." }` when replacing an existing plan (else `409`). `503` if the planner isn't set up, `502` if it failed |
 | `POST /api/pacts/:id/members/:memberId/test-card` | Send that member today's morning card now and wait for Meta. `200 { status: "sent" }`; `409` with a `message` when the week has no plan or the number replied STOP; `502` with Meta's reason when it refused (for example `132001`, the template isn't approved yet) |
 | `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail, exerciseId }], notes }, … sun }, version }` (`version` only when the week exists; `exerciseId` is optional, see 3.7). `409` if it changed in between |
-| `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, equipment }] }`. Empty until the dataset is imported |
+| `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
 
 One page needs no key: `GET /w/<code>`, the **Show me how** page a card links to (1.1). The signed code is the key; a wrong or expired one gets a page saying the link has expired.
 
@@ -512,7 +512,7 @@ The app logs `week planned` (with the model and how long it took) for each week 
 
 ### 3.7 Exercise animations (the exercise library)
 
-The Show me how page (1.1) shows, for each exercise in the **exercise library**, a short looping animation of the movement and the steps in words (under **How to**). The library is about 180 **bodyweight** exercises: strength moves (squats, push-ups, lunges, planks, dips, pull-ups), stretches for light days, and jumps for challenge days. With a library, the AI planner picks exercises from it whenever one fits, so most planned exercises have an animation; for anything it lacks (a walk, a wall sit) it writes its own and the page shows no animation. On the setup page the exercise field suggests library names; an exercise typed by hand gets its animation only when its name matches one exactly.
+The Show me how page (1.1) shows, for each exercise in the **exercise library**: the exercise's title, kind and muscles; two short looping clips side by side, **Animated (AI-made)** and **Real photos**; a one-line summary; the steps, each with a short name and an explanation (under **How to do it**); and one form tip. The library is about 180 **bodyweight** exercises: strength moves (squats, push-ups, lunges, planks, dips, pull-ups), stretches for light days, and jumps for challenge days. With a library, the AI planner picks exercises from it whenever one fits, so most planned exercises have an animation; for anything it lacks (a walk, a wall sit) it writes its own and the page shows no animation. On the setup page the exercise field suggests library names; an exercise typed by hand gets its animation only when its name matches one exactly.
 
 **Until you import it, the library is empty** and everything works as before: the planner writes whatever exercises it likes, and the page shows them without animations.
 
@@ -520,8 +520,11 @@ The Show me how page (1.1) shows, for each exercise in the **exercise library**,
 1. It asks **`gpt-image-2.5-sunburst`** (your Azure OpenAI resource, 3.6) for a third photo: the same person in the same room, halfway through the movement.
 2. **RIFE**, a free AI frame-interpolation tool that runs on your PC, fills in smooth frames from start to middle to end.
 3. It saves a looping **animated WebP** (like a GIF but about 10 times smaller, ~100–300 KB; every phone browser plays it): hold, move, hold, move back.
+4. It also saves the **Real photos** clip: the two photos fading into each other, with no AI. It's free, and shows the real start and end positions next to the AI's smoother version.
 
-Making all of them costs a few dollars in image calls and takes about 3 hours, because the deployment allows about one image a minute. It's done once; the results are kept in `.cache/` (git-ignored), and re-running only makes what's missing.
+The text comes from `gpt-5.5` (the planner's model), which rewrites the dataset's long instructions into a clean title, a summary, 3–5 named steps and a tip.
+
+**This is all done once.** The clips and text are kept in `.cache/` (git-ignored), uploaded once, and written into `data/exercises.json`. The app only links to them and never calls the image model. Re-running any step only makes what's missing, so nothing is paid for twice. Making all the clips costs a few dollars in image calls and takes about 3 hours, because the image deployment allows about one image a minute; the text costs cents.
 
 **Steps** (all on your PC, in the repo folder):
 
@@ -532,19 +535,24 @@ Making all of them costs a few dollars in image calls and takes about 3 hours, b
    python -I scripts/animations/make.py --rife C:\tools\rife-ncnn-vulkan-20221029-windows
    ```
    It prints a line per exercise and writes `.cache/animations/out/review.html`. If it stops (sleep, network), run it again: finished ones are skipped and no image is paid for twice.
-3. **Review.** Open `review.html`: every animation next to its start photo, the generated middle and the end photo. If one looks wrong, delete its folder `.cache/animations/work/<id>` and its `.cache/animations/out/<id>.webp`, then run `make.py --only <id>` for a fresh middle pose. To leave an exercise out of the library, delete its `.webp`.
-4. **Create the storage for the animations** (once). This adds a storage account (a few cents a month for ~30 MB), so it's a `provision`:
+3. **Write the text** (a few minutes):
+   ```powershell
+   npm run describe-exercises
+   ```
+   It writes `.cache/animations/text/<id>.json` per exercise. To redo one, delete its file and run it again, or run `npm run describe-exercises -- --only <id>`. An exercise without text still gets the dataset's own steps.
+4. **Review.** Open `review.html`: every AI animation and real-photos clip next to the start photo, the generated middle and the end photo. Exercises where Azure's content filter refused the middle pose are marked; they use plain interpolation instead. If one looks wrong, delete its folder `.cache/animations/work/<id>` and its `.cache/animations/out/<id>.webp`, then run `make.py --only <id>` for a fresh middle pose. To leave an exercise out of the library, delete its `.webp`.
+5. **Create the storage for the clips** (once). This adds a storage account (a few cents a month for ~30 MB), so it's a `provision`:
    ```powershell
    azd provision
    azd env get-value EXERCISE_GIFS_URL    # https://st….blob.core.windows.net/exercise-gifs
    ```
-5. **Import.** Put `EXERCISE_GIFS_URL` in `.env` (an address, not a secret), then:
+6. **Import.** Put `EXERCISE_GIFS_URL` in `.env` (an address, not a secret), then:
    ```powershell
-   npm run import-exercises -- --dry-run   # how many exercises have an animation
-   npm run import-exercises                # uploads them, writes data/exercises.json
+   npm run import-exercises -- --dry-run   # how many exercises have clips and text
+   npm run import-exercises                # uploads the clips, writes data/exercises.json
    ```
    A new role can take a few minutes to apply; until then the upload fails with *AuthorizationPermissionMismatch*.
-6. **Commit `data/exercises.json`** on a branch and merge it: the deploy picks it up. The `started` log line shows `exercises: <count>`. Next week's plan (or **Regenerate**) uses the library.
+7. **Commit `data/exercises.json`** on a branch and merge it: the deploy picks it up. The `started` log line shows `exercises: <count>`. Next week's plan (or **Regenerate**) uses the library.
 
 Plans made before the import have no library ids, so their page shows no animations. Regenerate a week, or retype an exercise as its library name, to add them.
 
@@ -628,8 +636,8 @@ web/                    setup.html: the pact setup page (plain HTML + script, se
                         (phone home screen), app-icon-1024.png (Meta app icon, business profile photo).
                         Served by src/api/icons.ts at /favicon.ico and /icons/<file>; only those four files
 data/                   exercises.json: the exercise library, written by scripts/import-exercises.ts (3.7)
-scripts/                animations/make.py: make the exercise animations (3.7);
-                        import-exercises.ts: upload them and write data/exercises.json (3.7)
+scripts/                animations/make.py: make the exercise clips (3.7); describe-exercises.ts: write their text;
+                        import-exercises.ts: upload the clips and write data/exercises.json
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

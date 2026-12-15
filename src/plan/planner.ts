@@ -61,7 +61,7 @@ Rules:
 /** What the input says about exerciseId: pick from the library when there is one (each id has a how-to animation). */
 function libraryText(catalog: Catalog): string {
   if (!catalog.size) return 'There is no exercise library: leave every "exerciseId" empty ("").';
-  const lines = catalog.entries.map((e) => `${e.id}: ${e.name} (${[e.category, e.target].filter(Boolean).join(', ')})`);
+  const lines = catalog.entries.map((e) => `${e.id}: ${e.title} (${[e.category, e.muscles[0]].filter(Boolean).join(', ')})`);
   return `Exercise library, all bodyweight (id: name (kind, main muscle)). Pick exercises from it whenever one fits: set "exerciseId" to its id, and "name" to a short, plainly capitalised version of its name. Leave "exerciseId" empty ("") for anything the library doesn't have, such as a walk, a wall sit or equipment the group's notes mention.
 ${lines.join('\n')}`;
 }
