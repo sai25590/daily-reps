@@ -193,12 +193,15 @@ resource plannerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-
   }
 }
 
-resource readerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+// Draws the middle pose for each exercise animation (scripts/animations/make.py, README 3.7). Used only when
+// that script runs on your PC, never by the app. GlobalStandard is the only way this model is offered;
+// capacity 1 allows about one image a minute, billed per image.
+resource imageModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
   parent: openai
-  name: 'gpt-5-mini' // will read free-text replies (Phase 2); idle until then, and idle costs nothing
-  sku: { name: 'DataZoneStandard', capacity: 50 }
+  name: 'gpt-image-2.5-sunburst'
+  sku: { name: 'GlobalStandard', capacity: 1 }
   properties: {
-    model: { format: 'OpenAI', name: 'gpt-5-mini', version: '2025-08-07' }
+    model: { format: 'OpenAI', name: 'gpt-image-2.5-sunburst', version: '2026-09-08' }
     versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
   }
   dependsOn: [plannerModel]

@@ -36,8 +36,12 @@ const STYLE = `
   .num { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--card);
     display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
   .detail { margin: 6px 0 0 38px; }
-  .gif { display: block; width: 100%; max-width: 360px; aspect-ratio: 1; object-fit: contain; margin: 12px auto 0;
-    background: #fff; border-radius: 8px; }
+  .anim { display: block; width: 100%; max-width: 480px; aspect-ratio: 3 / 2; object-fit: contain; margin: 12px auto 0;
+    background: var(--note-bg); border-radius: 8px; }
+  details { margin: 10px 0 0 38px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  details ol { margin: 6px 0 0; padding-left: 20px; list-style: decimal; }
+  details li { background: none; border: none; border-radius: 0; padding: 2px 0; margin: 0; }
   .notes { background: var(--note-bg); border-radius: 10px; padding: 12px 14px; margin-top: 4px; }
 `;
 
@@ -64,15 +68,19 @@ ${body}
   };
 }
 
-/** One day of a plan, an exercise to a block, each with its how-to GIF when it's from the exercise library. */
+/** One day of a plan, an exercise to a block, each with its animation and steps when it's from the exercise library. */
 export function renderWorkout(pactName: string, date: string, day: PlannedDay, catalog: Catalog) {
   const items = day.exercises
     .map((e, i) => {
-      const gif = catalog.byId(e.exerciseId)?.gif;
+      const ex = catalog.byId(e.exerciseId);
+      const steps = ex?.instructions.length
+        ? `<details><summary>How to</summary><ol>${ex.instructions.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>`
+        : '';
       return `<li>
 <div class="name"><span class="num">${i + 1}</span><span>${esc(e.name)}</span></div>
 ${e.detail ? `<p class="detail">${esc(e.detail)}</p>` : ''}
-${gif ? `<img class="gif" src="${esc(gif)}" alt="How to do ${esc(e.name)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
+${ex ? `<img class="anim" src="${esc(ex.media)}" alt="How to do ${esc(e.name)}" loading="lazy" referrerpolicy="no-referrer">` : ''}
+${steps}
 </li>`;
     })
     .join('\n');
@@ -81,7 +89,7 @@ ${gif ? `<img class="gif" src="${esc(gif)}" alt="How to do ${esc(e.name)}" loadi
 <p class="muted">About ${day.minutes} minutes</p>
 ${items ? `<ol>\n${items}\n</ol>` : '<p>Nothing set for today: your choice.</p>'}
 ${day.notes ? `<p class="notes">💡 ${esc(day.notes)}</p>` : ''}`;
-  return page(day.title, body, ["'self'", ...catalog.gifOrigins()].join(' '));
+  return page(day.title, body, ["'self'", ...catalog.mediaOrigins()].join(' '));
 }
 
 function notFound() {

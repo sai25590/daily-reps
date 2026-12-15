@@ -18,8 +18,8 @@ import { MemoryStore } from '../src/store/memory';
 import { noRoutine, silentLogger, testConfig } from './helpers';
 
 const LIBRARY: Exercise[] = [
-  { id: '0001', name: 'Push-up', equipment: 'body weight', target: 'pectorals', bodyPart: 'chest', gif: 'https://gifs.example.com/exercise-gifs/0001.gif' },
-  { id: '0002', name: 'Bodyweight squat', equipment: 'body weight', target: 'glutes', bodyPart: 'upper legs', gif: 'https://gifs.example.com/exercise-gifs/0002.gif' },
+  { id: '0001', name: 'Push-up', category: 'strength', target: 'chest', instructions: ['Lie face down.', 'Push <up> & lower.'], media: 'https://gifs.example.com/exercise-gifs/0001.webp' },
+  { id: '0002', name: 'Bodyweight squat', category: 'strength', target: 'quadriceps', instructions: [], media: 'https://gifs.example.com/exercise-gifs/0002.webp' },
 ];
 const catalog = new Catalog(LIBRARY);
 const links = new WorkoutLinks(testConfig.API_KEY);
@@ -44,7 +44,7 @@ describe('the exercise library', () => {
     expect(catalog.resolve('0002', 'anything')).toBe('0002');
     expect(catalog.resolve('9999', ' push-UP ')).toBe('0001');
     expect(catalog.resolve(undefined, 'Wall sit')).toBeUndefined();
-    expect(catalog.gifOrigins()).toEqual(['https://gifs.example.com']);
+    expect(catalog.mediaOrigins()).toEqual(['https://gifs.example.com']);
   });
 
   it('loads data/exercises.json, treating a missing file as an empty library', () => {
@@ -52,31 +52,33 @@ describe('the exercise library', () => {
     expect(Catalog.load(join(dir, 'none.json')).size).toBe(0);
     writeFileSync(join(dir, 'ok.json'), JSON.stringify(LIBRARY));
     expect(Catalog.load(join(dir, 'ok.json')).size).toBe(2);
-    writeFileSync(join(dir, 'bad.json'), JSON.stringify([{ id: 'x', name: 'y', gif: 'http://insecure/x.gif' }]));
+    writeFileSync(join(dir, 'bad.json'), JSON.stringify([{ id: 'x', name: 'y', media: 'http://insecure/x.webp' }]));
     expect(() => Catalog.load(join(dir, 'bad.json'))).toThrow();
     expect(Catalog.load().size).toBe(0); // the repo's own file starts empty
   });
 
-  it('keeps home-equipment exercises from the dataset, one per name, with blob GIF URLs', () => {
-    expect(fromDataset({ exerciseId: 'a1', name: 'push-up', equipments: ['body weight'], targetMuscles: ['pectorals'], bodyParts: ['chest'], gifUrl: 'https://cdn.x/a1.gif?v=2' }))
-      .toEqual({ id: 'a1', name: 'push-up', equipment: 'body weight', target: 'pectorals', bodyPart: 'chest', gifFile: 'a1.gif' });
-    expect(fromDataset({ id: 'b', name: 'no gif' })).toBeUndefined();
+  it('keeps bodyweight exercises from free-exercise-db that have two photos and an animation, one per name', () => {
+    const rec = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+      id, name, equipment: 'body only', category: 'strength', primaryMuscles: ['quadriceps', 'glutes'],
+      instructions: ['Stand tall.', 'Sit back.'], images: [`${id}/0.jpg`, `${id}/1.jpg`], ...extra,
+    });
+    expect(fromDataset(rec('Bodyweight_Squat', 'Bodyweight Squat'))).toEqual({
+      id: 'Bodyweight_Squat', name: 'Bodyweight Squat', category: 'strength', target: 'quadriceps', instructions: ['Stand tall.', 'Sit back.'],
+    });
+    expect(fromDataset(rec('Burpees', 'Burpees', { images: [] }))).toBeUndefined();
+    expect(fromDataset(rec('Barbell_Squat', 'Barbell Squat', { equipment: 'barbell' }))).toBeUndefined();
+    expect(fromDataset(rec('../evil', 'Evil'))).toBeUndefined();
 
-    const { library, files } = buildLibrary(
-      [
-        { id: '2', name: 'squat', equipment: 'body weight', target: 'glutes', bodyPart: 'upper legs', gifUrl: '2.gif' },
-        { id: '1', name: 'barbell bench press', equipment: 'barbell', target: 'pectorals', bodyPart: 'chest', gifUrl: '1.gif' },
-        { id: '3', name: 'Squat', equipment: 'body weight', target: 'glutes', bodyPart: 'upper legs', gifUrl: '3.gif' },
-        { id: '4', name: 'dumbbell curl', equipment: 'dumbbell', target: 'biceps', bodyPart: 'upper arms', gifUrl: 'gifs/4.gif' },
-        null,
-      ],
+    const { library, missing } = buildLibrary(
+      [rec('Squat', 'Squat'), rec('Squat_2', 'squat'), rec('Pushups', 'Pushups'), rec('Plank', 'Plank'), rec('Curl', 'Curl', { equipment: 'dumbbell' }), null],
+      new Set(['Squat.webp', 'Pushups.webp', 'Squat_2.webp']),
       'https://st.blob.core.windows.net/exercise-gifs/',
     );
-    expect(library.map((e) => [e.id, e.name, e.gif])).toEqual([
-      ['4', 'Dumbbell curl', 'https://st.blob.core.windows.net/exercise-gifs/4.gif'],
-      ['2', 'Squat', 'https://st.blob.core.windows.net/exercise-gifs/2.gif'],
+    expect(library.map((e) => [e.id, e.media])).toEqual([
+      ['Pushups', 'https://st.blob.core.windows.net/exercise-gifs/Pushups.webp'],
+      ['Squat', 'https://st.blob.core.windows.net/exercise-gifs/Squat.webp'],
     ]);
-    expect(files).toEqual(['4.gif', '2.gif']);
+    expect(missing).toEqual(['Plank']);
   });
 });
 
@@ -147,15 +149,16 @@ describe('the workout page', () => {
     return server;
   }
 
-  it('shows the day with a GIF for each library exercise, without a key', async () => {
+  it('shows the day with an animation and steps for each library exercise, without a key', async () => {
     const res = await (await app()).inject({ method: 'GET', url: `/w/${links.token('crew', '2026-12-07')}` });
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toContain('text/html');
     expect(res.headers['content-security-policy']).toContain("img-src 'self' https://gifs.example.com;");
     expect(res.body).toContain('Crew &lt;3 · Monday, Dec 7');
-    expect(res.body).toContain('<img class="gif" src="https://gifs.example.com/exercise-gifs/0001.gif" alt="How to do Push-ups"');
+    expect(res.body).toContain('<img class="anim" src="https://gifs.example.com/exercise-gifs/0001.webp" alt="How to do Push-ups"');
+    expect(res.body).toContain('<details><summary>How to</summary><ol><li>Lie face down.</li><li>Push &lt;up&gt; &amp; lower.</li></ol></details>');
     expect(res.body).toContain('Plank &lt;hold&gt;');
-    expect(res.body.match(/class="gif"/g)).toHaveLength(1);
+    expect(res.body.match(/class="anim"/g)).toHaveLength(1);
     expect(res.body).toContain('💡 Knees down');
   });
 
@@ -178,6 +181,6 @@ describe('the workout page', () => {
     expect((await server.inject({ method: 'GET', url: '/w/nope' })).statusCode).toBe(404);
     expect((await server.inject({ method: 'GET', url: '/api/exercises' })).statusCode).toBe(401);
     const res = await server.inject({ method: 'GET', url: '/api/exercises', headers: { 'x-api-key': testConfig.API_KEY } });
-    expect(res.json()).toEqual({ exercises: LIBRARY.map((e) => ({ id: e.id, name: e.name, equipment: e.equipment })) });
+    expect(res.json()).toEqual({ exercises: LIBRARY.map((e) => ({ id: e.id, name: e.name, category: e.category })) });
   });
 });

@@ -58,11 +58,11 @@ Rules:
 - Keep titles short (under 40 characters). Write plainly; no emoji.
 - Set "exerciseId" as the input says.`;
 
-/** What the input says about exerciseId: pick from the library when there is one (each id has a how-to GIF). */
+/** What the input says about exerciseId: pick from the library when there is one (each id has a how-to animation). */
 function libraryText(catalog: Catalog): string {
   if (!catalog.size) return 'There is no exercise library: leave every "exerciseId" empty ("").';
-  const lines = catalog.entries.map((e) => `${e.id}: ${e.name} (${[e.equipment, e.target].filter(Boolean).join(', ')})`);
-  return `Exercise library (id: name (equipment, target muscle)). Every exercise must be one of these: set "exerciseId" to its id, and "name" to a short, plainly capitalised version of its name. Only pick equipment the group's notes allow. Leave "exerciseId" empty ("") only for something the library can't cover, such as a walk or a timed challenge.
+  const lines = catalog.entries.map((e) => `${e.id}: ${e.name} (${[e.category, e.target].filter(Boolean).join(', ')})`);
+  return `Exercise library, all bodyweight (id: name (kind, main muscle)). Pick exercises from it whenever one fits: set "exerciseId" to its id, and "name" to a short, plainly capitalised version of its name. Leave "exerciseId" empty ("") for anything the library doesn't have, such as a walk, a wall sit or equipment the group's notes mention.
 ${lines.join('\n')}`;
 }
 

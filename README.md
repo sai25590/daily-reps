@@ -43,7 +43,7 @@ Every morning the app sends each pact member that day's workout. The app starts 
 
 Meta allows no line breaks inside a blank, so the card's layout (blank lines, a bold title line) comes from the fixed text around the blanks, and the exercises in `{{5}}` are numbered ①, ②, ③ so each one stands out. In WhatsApp, `*text*` shows as **bold**.
 
-The card's first button, **Show me how**, opens the day as a web page: one block per exercise with its sets, reps and cue, a GIF showing how it's done (once the exercise library is imported, 3.7), and the day's notes. It's a link, not media, so nothing is saved on the phone; the page lives in the browser for a while and that's all. Each link ends in a signed code (`/w/<code>`) that names the pact and day, can't be guessed or edited, and works for two weeks.
+The card's first button, **Show me how**, opens the day as a web page: one block per exercise with its sets, reps and cue, a looping animation showing how it's done and the steps in words (once the exercise library is imported, 3.7), and the day's notes. It's a link, not media, so nothing is saved on the phone; the page lives in the browser for a while and that's all. Each link ends in a signed code (`/w/<code>`) that names the pact and day, can't be guessed or edited, and works for two weeks.
 
 1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
 2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. (A first draft that opened with "Good morning" was flagged as Marketing.)
@@ -470,11 +470,11 @@ What gets created (resource group `rg-<env>`):
 | Container Apps Job `job-tick-*` | The scheduled job: every 15 minutes (UTC) it runs the app image with `node dist/tick.js`, which calls `POST /internal/tick` and exits. Billed only for the seconds it runs |
 | User-assigned managed identity | Used by the app and the job for ACR, Key Vault, Cosmos and Azure OpenAI. No connection strings or keys anywhere |
 | Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
-| Azure OpenAI `oai-*` | The AI planner's models, `gpt-5.5` and `gpt-5-mini` (section 3.6). Called with the managed identity; keys are off |
+| Azure OpenAI `oai-*` | `gpt-5.5` for the planner and the chat coach, and `gpt-image-2.5-sunburst` for making the exercise animations (sections 3.6, 3.7). Called with identities; keys are off |
 | Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week), `checkins` (Done / Swap / Excuse, one item per member and day) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
-| Storage account `st*`, container `exercise-gifs` | The exercise GIFs the Show me how page shows (3.7). A GIF loads for anyone with its exact address, which the page needs; the container can't be listed. Your `az login` identity can upload; the app only links to them |
+| Storage account `st*`, container `exercise-gifs` | The exercise animations the Show me how page shows (3.7). One loads for anyone with its exact address, which the page needs; the container can't be listed. Your `az login` identity can upload; the app only links to them |
 
 **Rotating a secret** (for example a new access token, or a new verify token):
 1. Put the new value in `.env` and run `azd env set <KEY> <value>`. The `foreach` loop in 3.2 does this for all keys.
@@ -499,7 +499,7 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 | Deployment | Job |
 |---|---|
 | `gpt-5.5` | Writes each week's workouts, and answers members' questions in the chat (`PLANNER_MODEL`) |
-| `gpt-5-mini` | Will read free-text replies such as "plank 1:35, 22 push-ups" (Phase 2 of the roadmap). Unused until then |
+| `gpt-image-2.5-sunburst` | Draws the middle pose for each exercise animation (3.7), only when you run that script on your PC. The app never calls it. About one image a minute; billed per image |
 
 - **Why Azure OpenAI and not Claude:** Claude on Azure is sold through Azure Marketplace, which Visual Studio (credit) subscriptions can't buy from. Azure OpenAI is sold by Microsoft directly, so it runs on your credits.
 - **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, and an answer in the chat about as much, so it's small, but check current prices on the Azure OpenAI pricing page. The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
@@ -510,29 +510,43 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 
 The app logs `week planned` (with the model and how long it took) for each week written, and `week plan failed; the next tick retries` when the planner can't be reached.
 
-### 3.7 Exercise GIFs (the exercise library)
+### 3.7 Exercise animations (the exercise library)
 
-The Show me how page (1.1) shows a GIF for each exercise that's in the **exercise library**: about 300–400 exercises you can do at home (body weight, dumbbells, bands, kettlebells, stability and medicine balls), each with an id and a GIF. With a library, the AI planner only picks exercises from it, so every planned exercise has its GIF. On the setup page the exercise field suggests library names; an exercise typed by hand gets a GIF only when its name matches one exactly.
+The Show me how page (1.1) shows, for each exercise in the **exercise library**, a short looping animation of the movement and the steps in words (under **How to**). The library is about 180 **bodyweight** exercises: strength moves (squats, push-ups, lunges, planks, dips, pull-ups), stretches for light days, and jumps for challenge days. With a library, the AI planner picks exercises from it whenever one fits, so most planned exercises have an animation; for anything it lacks (a walk, a wall sit) it writes its own and the page shows no animation. On the setup page the exercise field suggests library names; an exercise typed by hand gets its animation only when its name matches one exactly.
 
-**Until you import it, the library is empty** and everything works as before: the planner writes whatever exercises it likes, and the page shows them without GIFs.
+**Until you import it, the library is empty** and everything works as before: the planner writes whatever exercises it likes, and the page shows them without animations.
 
-The GIFs come from **ExerciseDB's dataset, bought once** (no subscription, and the app never calls ExerciseDB):
+**Where it comes from.** [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense; thanks to its authors) has each exercise's name, steps and **two photos**, the start and end position. A script on your PC turns the two photos into an animation:
+1. It asks **`gpt-image-2.5-sunburst`** (your Azure OpenAI resource, 3.6) for a third photo: the same person in the same room, halfway through the movement.
+2. **RIFE**, a free AI frame-interpolation tool that runs on your PC, fills in smooth frames from start to middle to end.
+3. It saves a looping **animated WebP** (like a GIF but about 10 times smaller, ~100–300 KB; every phone browser plays it): hold, move, hold, move back.
 
-1. Buy and download the V1 dataset from [go.exercisedb.dev/shop](https://go.exercisedb.dev/shop): a JSON file of exercises and a folder of GIFs. **Read the license that comes with it**: the app shows the GIFs on a web page to your pact's members, so the license has to allow using them in your own app with you hosting the files. Don't commit the dataset to git.
-2. Create the storage for the GIFs (once). This adds a storage account to Azure (a few cents a month for ~80 MB), so it's a `provision`:
+Making all of them costs a few dollars in image calls and takes about 3 hours, because the deployment allows about one image a minute. It's done once; the results are kept in `.cache/` (git-ignored), and re-running only makes what's missing.
+
+**Steps** (all on your PC, in the repo folder):
+
+1. **Tools, once:** Python 3.12+ with Pillow (`pip install pillow`), ffmpeg on PATH (`winget install Gyan.FFmpeg`), and RIFE: download `rife-ncnn-vulkan-…-windows.zip` from [its releases](https://github.com/nihui/rife-ncnn-vulkan/releases) (MIT licence; it's large because it holds several models) and unzip it anywhere. It runs on any GPU with Vulkan, including laptop Intel and AMD graphics. Make sure `az login` is current.
+2. **Make the animations.** Try a few first, then all:
+   ```powershell
+   python -I scripts/animations/make.py --rife C:\tools\rife-ncnn-vulkan-20221029-windows --only Bodyweight_Squat,Pushups
+   python -I scripts/animations/make.py --rife C:\tools\rife-ncnn-vulkan-20221029-windows
+   ```
+   It prints a line per exercise and writes `.cache/animations/out/review.html`. If it stops (sleep, network), run it again: finished ones are skipped and no image is paid for twice.
+3. **Review.** Open `review.html`: every animation next to its start photo, the generated middle and the end photo. If one looks wrong, delete its folder `.cache/animations/work/<id>` and its `.cache/animations/out/<id>.webp`, then run `make.py --only <id>` for a fresh middle pose. To leave an exercise out of the library, delete its `.webp`.
+4. **Create the storage for the animations** (once). This adds a storage account (a few cents a month for ~30 MB), so it's a `provision`:
    ```powershell
    azd provision
    azd env get-value EXERCISE_GIFS_URL    # https://st….blob.core.windows.net/exercise-gifs
    ```
-3. Import. Put `EXERCISE_GIFS_URL` in `.env` (it's an address, not a secret), make sure `az login` is current, then:
+5. **Import.** Put `EXERCISE_GIFS_URL` in `.env` (an address, not a secret), then:
    ```powershell
-   npm run import-exercises -- C:\path\to\dataset --dry-run   # says how many exercises it would keep
-   npm run import-exercises -- C:\path\to\dataset             # uploads the GIFs, writes data/exercises.json
+   npm run import-exercises -- --dry-run   # how many exercises have an animation
+   npm run import-exercises                # uploads them, writes data/exercises.json
    ```
-   The script keeps home-equipment exercises only (the list is `HOME_EQUIPMENT` in `src/exercise/dataset.ts`), one per name, uploads just their GIFs, and writes the library to `data/exercises.json`. If it says it found no exercises, the dataset names its fields differently from what `fromDataset` in that file expects; adjust it there. A new role can take a few minutes to apply; until then the upload fails with *AuthorizationPermissionMismatch*.
-4. Commit `data/exercises.json` on a branch and merge it: the deploy picks it up. The `started` log line shows `exercises: <count>`. Next week's plan (or **Regenerate**) uses the library.
+   A new role can take a few minutes to apply; until then the upload fails with *AuthorizationPermissionMismatch*.
+6. **Commit `data/exercises.json`** on a branch and merge it: the deploy picks it up. The `started` log line shows `exercises: <count>`. Next week's plan (or **Regenerate**) uses the library.
 
-Plans made before the import have no library ids, so their page shows no GIFs. Regenerate a week, or retype an exercise as its library name, to add them.
+Plans made before the import have no library ids, so their page shows no animations. Regenerate a week, or retype an exercise as its library name, to add them.
 
 ## 4. CI/CD (GitHub Actions)
 
@@ -592,8 +606,8 @@ src/
   pact/                 model.ts: the pact shape and its validation
   card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how codes;
                         service.ts: whose card is due on each tick, test sends
-  exercise/             catalog.ts: the exercise library (data/exercises.json); dataset.ts: turns the ExerciseDB
-                        dataset into it
+  exercise/             catalog.ts: the exercise library (data/exercises.json); dataset.ts: turns
+                        free-exercise-db into it
   checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
@@ -614,7 +628,8 @@ web/                    setup.html: the pact setup page (plain HTML + script, se
                         (phone home screen), app-icon-1024.png (Meta app icon, business profile photo).
                         Served by src/api/icons.ts at /favicon.ico and /icons/<file>; only those four files
 data/                   exercises.json: the exercise library, written by scripts/import-exercises.ts (3.7)
-scripts/                import-exercises.ts: import the ExerciseDB dataset and upload its GIFs (3.7)
+scripts/                animations/make.py: make the exercise animations (3.7);
+                        import-exercises.ts: upload them and write data/exercises.json (3.7)
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

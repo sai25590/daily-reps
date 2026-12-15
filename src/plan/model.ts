@@ -8,7 +8,7 @@ import { DAYS, type Day } from '../pact/model';
 export interface PlannedDay {
   title: string;
   minutes: number;
-  /** `exerciseId` is the exercise library entry (src/exercise/catalog.ts) whose GIF the workout page shows. */
+  /** `exerciseId` is the exercise library entry (src/exercise/catalog.ts) whose animation the workout page shows. */
   exercises: Array<{ name: string; detail: string; exerciseId?: string }>;
   /** Form cues, easier or harder versions, anything else worth saying. */
   notes: string;

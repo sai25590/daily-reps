@@ -22,7 +22,7 @@ import type { WorkoutLinks } from './link';
  *   [Show me how ↗] [Done] [Walked 10k] [Swap] [Excuse]
  *
  * {{5}} is the exercises as "① Squats: 3 x 12  ② Push-ups: 3 x 8". Show me how is a URL button whose link
- * ends in a signed token (src/card/link.ts); it opens the day on the workout page, with a GIF for each
+ * ends in a signed token (src/card/link.ts); it opens the day on the workout page, with an animation for each
  * exercise and the day's notes. Each quick reply carries a payload like `done:2026-12-07`, so a tap says
  * which day it is for.
  *

@@ -3,28 +3,32 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 /**
- * The exercise library: exercises the planner may pick from, each with a GIF showing how it's done.
- * Imported once from the ExerciseDB dataset by `scripts/import-exercises.ts` (README 3.7) into
- * data/exercises.json; the GIFs live in blob storage. Empty until the dataset is imported: plans then
- * use free-form exercise names and the workout page shows no GIFs.
+ * The exercise library: bodyweight exercises the planner may pick from, each with a looping animation
+ * showing how it's done and the steps in words. Built from free-exercise-db (public domain) by
+ * scripts/animations/make.py and scripts/import-exercises.ts (README 3.7) into data/exercises.json; the
+ * animations live in blob storage. Empty until imported: plans then use free-form exercise names and the
+ * workout page shows no animations.
  */
 export interface Exercise {
   id: string;
   name: string;
-  equipment: string;
+  /** strength, stretching, plyometrics or cardio. */
+  category: string;
+  /** The main muscle worked, e.g. quadriceps. */
   target: string;
-  bodyPart: string;
-  /** Full https URL of the GIF. */
-  gif: string;
+  /** How to do it, a step per item. */
+  instructions: string[];
+  /** Full https URL of the animated WebP. */
+  media: string;
 }
 
 const entry = z.object({
   id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(80),
-  equipment: z.string().trim().default(''),
+  category: z.string().trim().default(''),
   target: z.string().trim().default(''),
-  bodyPart: z.string().trim().default(''),
-  gif: z.string().url().startsWith('https://'),
+  instructions: z.array(z.string().trim().max(300)).max(6).default([]),
+  media: z.string().url().startsWith('https://'),
 });
 
 // data/ sits at the project root, next to src/ and dist/ (the Dockerfile copies it).
@@ -59,14 +63,14 @@ export class Catalog {
 
   /**
    * The id to store for an exercise in a plan: the given id if it's in the catalog, else the id of a
-   * catalog exercise with exactly this name (case ignored), else none (the exercise shows without a GIF).
+   * catalog exercise with exactly this name (case ignored), else none (the exercise shows without an animation).
    */
   resolve(id: string | undefined, name: string): string | undefined {
     return this.byId(id)?.id ?? this.names.get(key(name))?.id;
   }
 
-  /** Origins the GIFs are served from, for the workout page's Content-Security-Policy. */
-  gifOrigins(): string[] {
-    return [...new Set(this.entries.map((e) => new URL(e.gif).origin))];
+  /** Origins the animations are served from, for the workout page's Content-Security-Policy. */
+  mediaOrigins(): string[] {
+    return [...new Set(this.entries.map((e) => new URL(e.media).origin))];
   }
 }

@@ -30,7 +30,7 @@ export interface ApiDeps {
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
-  /** The exercise library, for the workout page's GIFs and the setup page's exercise suggestions. Default: empty. */
+  /** The exercise library, for the workout page's animations and the setup page's exercise suggestions. Default: empty. */
   catalog?: Catalog;
   logger: Logger;
 }

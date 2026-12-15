@@ -99,7 +99,7 @@ export class PlanService {
 
   /**
    * Keep an exercise's library id only if it's in the library; else look the name up (an exercise typed on
-   * the setup page gets its GIF when the name matches the library's). No match: no id, and no GIF.
+   * the setup page gets its animation when the name matches the library's). No match: no id, and no animation.
    */
   private withExerciseIds(days: Record<Day, PlannedDay>): Record<Day, PlannedDay> {
     return Object.fromEntries(
