@@ -2,9 +2,10 @@ import { dayOf } from '../checkin/model';
 import type { Member, Pact, Slot } from '../pact/model';
 import type { PlannedDay } from '../plan/model';
 import type { OutboundNotification, TemplateMessage } from '../whatsapp/types';
+import type { WorkoutLinks } from './link';
 
 /**
- * The morning card: a Meta "Utility" template named `workout_card`, approved in WhatsApp Manager before it
+ * The morning card: a Meta "Utility" template named `workout_card_v2`, approved in WhatsApp Manager before it
  * can be sent (README 1.1). Meta allows no line breaks inside a variable, so the layout comes from the fixed
  * text around them:
  *
@@ -18,14 +19,21 @@ import type { OutboundNotification, TemplateMessage } from '../whatsapp/types';
  *   Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later
  *   optional day, or Excuse if you are sick or travelling.
  *
- *   [Done] [Walked 10k] [Swap] [Excuse]
+ *   [Show me how ↗] [Done] [Walked 10k] [Swap] [Excuse]
  *
- * {{5}} is the exercises as "① Squats: 3 x 12  ② Push-ups: 3 x 8", then "💡" and the notes. Each button
- * carries a payload like `done:2026-12-07`, so a tap says which day it is for.
+ * {{5}} is the exercises as "① Squats: 3 x 12  ② Push-ups: 3 x 8". Show me how is a URL button whose link
+ * ends in a signed token (src/card/link.ts); it opens the day on the workout page, with an animation for each
+ * exercise and the day's notes. Each quick reply carries a payload like `done:2026-12-07`, so a tap says
+ * which day it is for.
+ *
+ * Without `links` the card is the older `workout_card`: no URL button, and the notes follow the exercises
+ * in {{5}} after "💡".
  */
 export interface CardTemplate {
   name: string;
   language: string;
+  /** Set when the template has the Show me how URL button first (`workout_card_v2`). */
+  links?: WorkoutLinks;
 }
 
 export const CARD_BUTTONS = ['done', 'steps', 'swap', 'excuse'] as const;
@@ -130,10 +138,16 @@ export function buildCard(
   day: PlannedDay,
   id: string,
   kind: string = KIND[pact.week[dayOf(date)].slot],
+  /** The date whose plan `day` is: a swapped workout's own date. The page link shows that day. */
+  planDate: string = date,
 ): OutboundNotification & { template: TemplateMessage } {
   const text = (t: string) => ({ type: 'text', text: t });
   const first = [param(member.name, 40, 'there'), kind, param(day.title, 80, 'Today'), String(day.minutes)];
   const room = BODY_LIMIT - SAFETY - FIXED_LENGTH - first.reduce((n, t) => n + t.length, 0);
+  const links = template.links;
+  // With the page link, the notes are on the page and the card is just the list.
+  const shown = links ? { ...day, notes: '' } : day;
+  const quick = links ? 1 : 0;
   return {
     requestId: id,
     to: member.phone,
@@ -144,12 +158,13 @@ export function buildCard(
       components: [
         {
           type: 'body',
-          parameters: [...first, fitWorkoutLine(day, room) || 'Your choice today.'].map(text),
+          parameters: [...first, fitWorkoutLine(shown, room) || 'Your choice today.'].map(text),
         },
+        ...(links ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [text(links.token(pact.id, planDate))] }] : []),
         ...CARD_BUTTONS.map((b, i) => ({
           type: 'button',
           sub_type: 'quick_reply',
-          index: String(i),
+          index: String(i + quick),
           parameters: [{ type: 'payload', payload: `${b}:${date}` }],
         })),
       ],

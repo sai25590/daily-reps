@@ -4,3 +4,5 @@ dist/
 .azure/
 coverage/
 *.log
+.cache/
+__pycache__/

@@ -21,6 +21,7 @@ var roles = {
   acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   keyVaultSecretsUser: '4633458b-17de-408a-b874-0445c86b69e6'
   openAiUser: '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd' // Cognitive Services OpenAI User: call models, nothing else
+  blobDataContributor: 'ba92f5b4-2d11-453d-a403-e96b0029c9fe' // Storage Blob Data Contributor: upload the GIFs
 }
 
 // ---------- Monitoring ----------
@@ -192,12 +193,15 @@ resource plannerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-
   }
 }
 
-resource readerModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+// Draws the middle pose for each exercise animation (scripts/animations/make.py, README 3.7). Used only when
+// that script runs on your PC, never by the app. GlobalStandard is the only way this model is offered;
+// capacity 1 allows about one image a minute, billed per image.
+resource imageModel 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
   parent: openai
-  name: 'gpt-5-mini' // will read free-text replies (Phase 2); idle until then, and idle costs nothing
-  sku: { name: 'DataZoneStandard', capacity: 50 }
+  name: 'gpt-image-2.5-sunburst'
+  sku: { name: 'GlobalStandard', capacity: 1 }
   properties: {
-    model: { format: 'OpenAI', name: 'gpt-5-mini', version: '2025-08-07' }
+    model: { format: 'OpenAI', name: 'gpt-image-2.5-sunburst', version: '2026-09-08' }
     versionUpgradeOption: 'OnceNewDefaultVersionAvailable'
   }
   dependsOn: [plannerModel]
@@ -219,6 +223,44 @@ resource openAiUserYou 'Microsoft.Authorization/roleAssignments@2022-04-01' = if
   properties: {
     principalId: principalId
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.openAiUser)
+  }
+}
+
+// ---------- Exercise GIFs (README 4) ----------
+// The how-to GIFs the workout page shows. Anyone with a GIF's exact URL can load it (the page needs that);
+// the container can't be listed. Uploaded once by scripts/import-exercises.ts with your az login identity.
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'st${resourceToken}'
+  location: location
+  tags: tags
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    allowBlobPublicAccess: true
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+  }
+}
+
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
+resource gifContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'exercise-gifs'
+  properties: { publicAccess: 'Blob' }
+}
+
+resource blobDataYou 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  scope: storage
+  name: guid(storage.id, principalId, roles.blobDataContributor)
+  properties: {
+    principalId: principalId
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.blobDataContributor)
   }
 }
 
@@ -325,3 +367,4 @@ output apiUrl string = 'https://${api.outputs.fqdn}'
 output cosmosEndpoint string = cosmos.properties.documentEndpoint
 output keyVaultName string = kv.name
 output openAiEndpoint string = openai.properties.endpoint
+output exerciseGifsUrl string = '${storage.properties.primaryEndpoints.blob}${gifContainer.name}'

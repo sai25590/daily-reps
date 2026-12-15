@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { Catalog } from '../exercise/catalog';
 import { issues } from './pacts';
 import { weekDays } from '../plan/model';
 import { PlannerError } from '../plan/planner';
@@ -12,8 +13,13 @@ const CONFLICT = {
   message: 'This week was saved by someone else (or by the weekly planner) after you opened it. Reload, then make your change again.',
 };
 
-export function registerPlanRoutes(app: FastifyInstance, { config, store, plans }: ApiDeps) {
+export function registerPlanRoutes(app: FastifyInstance, { config, store, plans, catalog = Catalog.empty }: ApiDeps) {
   const requireKey = requireApiKey(config.API_KEY);
+
+  // The exercise library's names, for the setup page's suggestions. Empty until the dataset is imported.
+  app.get('/api/exercises', { preHandler: requireKey }, async () => ({
+    exercises: catalog.entries.map((e) => ({ id: e.id, name: e.title, category: e.category })),
+  }));
 
   /** Load the pact and check the week is this week or next week (the only ones that can be planned or edited). */
   async function resolve(params: Params) {

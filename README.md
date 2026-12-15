@@ -43,9 +43,11 @@ Every morning the app sends each pact member that day's workout. The app starts 
 
 Meta allows no line breaks inside a blank, so the card's layout (blank lines, a bold title line) comes from the fixed text around the blanks, and the exercises in `{{5}}` are numbered ①, ②, ③ so each one stands out. In WhatsApp, `*text*` shows as **bold**.
 
+The card's first button, **Show me how**, opens the day as a web page: one block per exercise with its sets, reps and cue, two short looping clips side by side, an AI-made animation and the real photos fading into each other, plus a one-line summary, named steps and a form tip (once the exercise library is imported, 3.7), and the day's notes. It's a link, not media, so nothing is saved on the phone; the page lives in the browser for a while and that's all. Each link ends in a signed code (`/w/<code>`) that names the pact and day, can't be guessed or edited, and works for two weeks.
+
 1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) → **Message templates** → **Create template**. (From the developer dashboard: WhatsApp → **API Setup** → *Manage message templates*.) Pick the WhatsApp Business Account the test number belongs to.
 2. **Category: Utility.** It's a message about something the person signed up for, not an advert. Keep it Utility: Meta doesn't deliver Marketing templates to US numbers, and they cost more elsewhere. Meta judges the category from the wording, so use the body below as written. (A first draft that opened with "Good morning" was flagged as Marketing.)
-3. **Name:** `workout_card`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
+3. **Name:** `workout_card_v2`. **Language:** **English** (the code `en`). Both must match `MORNING_CARD_TEMPLATE` and `TEMPLATE_LANGUAGE` in `.env` (2.1); if you pick *English (US)*, set `TEMPLATE_LANGUAGE=en_US`.
 4. **Variable type:** *Number* (the `{{1}}` style). **Body**, exactly (keep the blank lines and the asterisks):
    ```
    Hi {{1}}, here is today's workout from your pact.
@@ -57,16 +59,19 @@ Meta allows no line breaks inside a blank, so the card's layout (blank lines, a 
 
    Tap Done when you finish, Walked 10k if you walked 10,000 steps instead, Swap to move it to a later optional day, or Excuse if you are sick or travelling.
    ```
-   Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `Workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `① Squats: 3 x 12, slow down  ② Push-ups: 3 x 8  ③ Plank: 3 x 30 s  💡 Easier: knee push-ups.`
-5. **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), four of them, in this order: `Done`, `Walked 10k`, `Swap`, `Excuse`. Order matters: the app tags them *done*, *steps*, *swap* and *excuse*, with the date (`done:2026-12-07`), so a tap says which day it's for. WhatsApp shows the first two on the message and the other two under **See all options**. What a tap does: *Check-ins* in 2.4.
-6. No header or footer. **Submit**, and wait for the status to say **Active**.
-7. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
+   Meta asks for a sample of each variable, so its reviewer sees a real message: `{{1}}` `Sai`, `{{2}}` `Workout day`, `{{3}}` `Push and Brace`, `{{4}}` `15`, `{{5}}` `① Squats: 3 x 12, slow down  ② Push-ups: 3 x 8  ③ Plank: 3 x 30 s`
+5. **Add button → Visit website** first. **Button text:** `Show me how`. **URL type:** *Dynamic*. **Website URL:** your `API_URL` followed by `/w/{{1}}`, for example `https://ca-api-xxxx.eastus2.azurecontainerapps.io/w/{{1}}` (`azd env get-value API_URL`). If the form shows `{{1}}` next to the box, it adds that part itself: type the address only up to `/w/`. Meta then asks for a sample of the whole address, with an example code in place of `{{1}}`: `<API_URL>/w/Y3Jld3wyMDI2LTEyLTA3.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code on every card. The address must be the real one: Meta checks it, and every card links to it.
+6. Then **Add button → Custom** (WhatsApp Manager's name for a quick-reply button), four of them, in this order: `Done`, `Walked 10k`, `Swap`, `Excuse`. Order matters: the app tags them *done*, *steps*, *swap* and *excuse*, with the date (`done:2026-12-07`), so a tap says which day it's for. WhatsApp shows the first two buttons on the message and the rest under **See all options**. What a tap does: *Check-ins* in 2.4.
+7. No header or footer. **Submit**, and wait for the status to say **Active**.
+8. Check it: on the setup page (2.4), open a saved pact and press **Send a test card** under a member. It either arrives, or the page shows Meta's reason.
 
-The same template serves every pact and member; what changes is the filling. `{{2}}` is *Workout day*, *Light day*, *Challenge day*, *Optional day*, or *Swapped workout* (2.4), `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises (numbered ①, ②, ③), then `💡` and the notes.
+The same template serves every pact and member; what changes is the filling. `{{2}}` is *Workout day*, *Light day*, *Challenge day*, *Optional day*, or *Swapped workout* (2.4), `{{3}}` and `{{4}}` are the day's title and minutes from the week's plan, and `{{5}}` is its exercises (numbered ①, ②, ③). The notes are on the Show me how page.
 
-Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). All the exercises go in first; the notes then fill the rest a whole sentence at a time, and are left out rather than cut mid-word. A long exercise list is cut after the last exercise that fits, with `…`. The full day is always on the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
+Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` gets whatever room the rest leaves (about 650–750 characters). A long exercise list is cut after the last exercise that fits, with `…`. The full day is always on the Show me how page and the setup page. If the app's copy of the body (`CARD_BODY` in `src/card/card.ts`) and the approved one ever differ, update both.
 
-**The older `morning_card` template** (one long line, three buttons) is no longer used. You can delete it in WhatsApp Manager once `workout_card` is Active. Changing an approved template sends it back to review, which is why the new layout has a new name.
+**Older templates.** Changing an approved template sends it back to review, which is why each new layout gets a new name. `workout_card` (the same card without Show me how, the notes after `💡` in `{{5}}`) is no longer used once `workout_card_v2` is Active: delete it in WhatsApp Manager then. To go back to it, set `MORNING_CARD_TEMPLATE=workout_card` and `CARD_LINK_BUTTON=false` (2.1). The even older `morning_card` is gone.
+
+**Order matters when this changes:** create `workout_card_v2` and wait for **Active** *before* the code that uses it reaches `main` (which deploys it, section 4). Until then, every card would fail with 132001.
 
 ### 1.2 The other three templates
 
@@ -152,7 +157,8 @@ npm install
 | `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses, opt-outs, pacts and week plans are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
 | `AZURE_OPENAI_ENDPOINT` | Optional. `azd env get-value AZURE_OPENAI_ENDPOINT`, after the Azure OpenAI resource exists (section 3.6) | Turns on the AI planner, which writes each week's workouts. Empty: the page says the planner isn't set up and you write weeks by hand. It's an address, not a secret: there is no key, the server signs in with your `az login` |
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
-| `MORNING_CARD_TEMPLATE` | Leave it as `workout_card` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
+| `MORNING_CARD_TEMPLATE` | Leave it as `workout_card_v2` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
+| `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
 | `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
@@ -309,7 +315,10 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | `GET /api/pacts/:id/plans` | `{ planner: { configured, model }, current, next, plans: { "<monday>": plan or null } }`. `current` and `next` are the Mondays of this and next week |
 | `POST /api/pacts/:id/plans/:monday/generate` | The AI planner writes that week. Body `{ "version": "..." }` when replacing an existing plan (else `409`). `503` if the planner isn't set up, `502` if it failed |
 | `POST /api/pacts/:id/members/:memberId/test-card` | Send that member today's morning card now and wait for Meta. `200 { status: "sent" }`; `409` with a `message` when the week has no plan or the number replied STOP; `502` with Meta's reason when it refused (for example `132001`, the template isn't approved yet) |
-| `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail }], notes }, … sun }, version }` (`version` only when the week exists). `409` if it changed in between |
+| `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail, exerciseId }], notes }, … sun }, version }` (`version` only when the week exists; `exerciseId` is optional, see 3.7). `409` if it changed in between |
+| `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
+
+One page needs no key: `GET /w/<code>`, the **Show me how** page a card links to (1.1). The signed code is the key; a wrong or expired one gets a page saying the link has expired.
 
 Only this week and next week can be generated or saved (`400` otherwise).
 
@@ -461,10 +470,11 @@ What gets created (resource group `rg-<env>`):
 | Container Apps Job `job-tick-*` | The scheduled job: every 15 minutes (UTC) it runs the app image with `node dist/tick.js`, which calls `POST /internal/tick` and exits. Billed only for the seconds it runs |
 | User-assigned managed identity | Used by the app and the job for ACR, Key Vault, Cosmos and Azure OpenAI. No connection strings or keys anywhere |
 | Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
-| Azure OpenAI `oai-*` | The AI planner's models, `gpt-5.5` and `gpt-5-mini` (section 3.6). Called with the managed identity; keys are off |
+| Azure OpenAI `oai-*` | `gpt-5.5` for the planner and the chat coach, and `gpt-image-2.5-sunburst` for making the exercise animations (sections 3.6, 3.7). Called with identities; keys are off |
 | Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week), `checkins` (Done / Swap / Excuse, one item per member and day) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
+| Storage account `st*`, container `exercise-gifs` | The exercise animations the Show me how page shows (3.7). One loads for anyone with its exact address, which the page needs; the container can't be listed. Your `az login` identity can upload; the app only links to them |
 
 **Rotating a secret** (for example a new access token, or a new verify token):
 1. Put the new value in `.env` and run `azd env set <KEY> <value>`. The `foreach` loop in 3.2 does this for all keys.
@@ -489,7 +499,7 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 | Deployment | Job |
 |---|---|
 | `gpt-5.5` | Writes each week's workouts, and answers members' questions in the chat (`PLANNER_MODEL`) |
-| `gpt-5-mini` | Will read free-text replies such as "plank 1:35, 22 push-ups" (Phase 2 of the roadmap). Unused until then |
+| `gpt-image-2.5-sunburst` | Draws the middle pose for each exercise animation (3.7), only when you run that script on your PC. The app never calls it. About one image a minute; billed per image |
 
 - **Why Azure OpenAI and not Claude:** Claude on Azure is sold through Azure Marketplace, which Visual Studio (credit) subscriptions can't buy from. Azure OpenAI is sold by Microsoft directly, so it runs on your credits.
 - **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, and an answer in the chat about as much, so it's small, but check current prices on the Azure OpenAI pricing page. The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
@@ -499,6 +509,52 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 **Use it locally:** put `AZURE_OPENAI_ENDPOINT` from `azd env get-value AZURE_OPENAI_ENDPOINT` into `.env`, make sure `az login` is current, and restart `npm run dev`. The `started` log line then shows `planner: gpt-5.5` and `coach: gpt-5.5` instead of `off`. A new role can take a few minutes to apply; until then generating answers 502 and the log shows a 401 from Azure OpenAI.
 
 The app logs `week planned` (with the model and how long it took) for each week written, and `week plan failed; the next tick retries` when the planner can't be reached.
+
+### 3.7 Exercise animations (the exercise library)
+
+The Show me how page (1.1) shows, for each exercise in the **exercise library**: the exercise's title, kind and muscles; two short looping clips side by side, **Animated (AI-made)** and **Real photos**; a one-line summary; the steps, each with a short name and an explanation (under **How to do it**); and one form tip. The library is about 180 **bodyweight** exercises: strength moves (squats, push-ups, lunges, planks, dips, pull-ups), stretches for light days, and jumps for challenge days. With a library, the AI planner picks exercises from it whenever one fits, so most planned exercises have an animation; for anything it lacks (a walk, a wall sit) it writes its own and the page shows no animation. On the setup page the exercise field suggests library names; an exercise typed by hand gets its animation only when its name matches one exactly.
+
+**Until you import it, the library is empty** and everything works as before: the planner writes whatever exercises it likes, and the page shows them without animations.
+
+**Where it comes from.** [free-exercise-db](https://github.com/yuhonas/free-exercise-db) (public domain, Unlicense; thanks to its authors) has each exercise's name, steps and **two photos**, the start and end position. A script on your PC turns the two photos into an animation:
+1. It asks **`gpt-image-2.5-sunburst`** (your Azure OpenAI resource, 3.6) for a third photo: the same person in the same room, halfway through the movement.
+2. **RIFE**, a free AI frame-interpolation tool that runs on your PC, fills in smooth frames from start to middle to end.
+3. It saves a looping **animated WebP** (like a GIF but about 10 times smaller, ~100–300 KB; every phone browser plays it): hold, move, hold, move back.
+4. It also saves the **Real photos** clip: the two photos fading into each other, with no AI. It's free, and shows the real start and end positions next to the AI's smoother version.
+
+The text comes from `gpt-5.5` (the planner's model), which rewrites the dataset's long instructions into a clean title, a summary, 3–5 named steps and a tip.
+
+**This is all done once.** The clips and text are kept in `.cache/` (git-ignored), uploaded once, and written into `data/exercises.json`. The app only links to them and never calls the image model. Re-running any step only makes what's missing, so nothing is paid for twice. Making all the clips costs a few dollars in image calls and takes about 3 hours, because the image deployment allows about one image a minute; the text costs cents.
+
+**Steps** (all on your PC, in the repo folder):
+
+1. **Tools, once:** Python 3.12+ with Pillow (`pip install pillow`), ffmpeg on PATH (`winget install Gyan.FFmpeg`), and RIFE: download `rife-ncnn-vulkan-…-windows.zip` from [its releases](https://github.com/nihui/rife-ncnn-vulkan/releases) (MIT licence; it's large because it holds several models) and unzip it anywhere. It runs on any GPU with Vulkan, including laptop Intel and AMD graphics. Make sure `az login` is current.
+2. **Make the animations.** Try a few first, then all:
+   ```powershell
+   python -I scripts/animations/make.py --rife C:\tools\rife-ncnn-vulkan-20221029-windows --only Bodyweight_Squat,Pushups
+   python -I scripts/animations/make.py --rife C:\tools\rife-ncnn-vulkan-20221029-windows
+   ```
+   It prints a line per exercise and writes `.cache/animations/out/review.html`. If it stops (sleep, network), run it again: finished ones are skipped and no image is paid for twice.
+3. **Write the text** (a few minutes):
+   ```powershell
+   npm run describe-exercises
+   ```
+   It writes `.cache/animations/text/<id>.json` per exercise. To redo one, delete its file and run it again, or run `npm run describe-exercises -- --only <id>`. An exercise without text still gets the dataset's own steps.
+4. **Review.** Open `review.html`: every AI animation and real-photos clip next to the start photo, the generated middle and the end photo. Exercises where Azure's content filter refused the middle pose are marked; they use plain interpolation instead. If one looks wrong, delete its folder `.cache/animations/work/<id>` and its `.cache/animations/out/<id>.webp`, then run `make.py --only <id>` for a fresh middle pose. To leave an exercise out of the library, delete its `.webp`.
+5. **Create the storage for the clips** (once). This adds a storage account (a few cents a month for ~30 MB), so it's a `provision`:
+   ```powershell
+   azd provision
+   azd env get-value EXERCISE_GIFS_URL    # https://st….blob.core.windows.net/exercise-gifs
+   ```
+6. **Import.** Put `EXERCISE_GIFS_URL` in `.env` (an address, not a secret), then:
+   ```powershell
+   npm run import-exercises -- --dry-run   # how many exercises have clips and text
+   npm run import-exercises                # uploads the clips, writes data/exercises.json
+   ```
+   A new role can take a few minutes to apply; until then the upload fails with *AuthorizationPermissionMismatch*.
+7. **Commit `data/exercises.json`** on a branch and merge it: the deploy picks it up. The `started` log line shows `exercises: <count>`. Next week's plan (or **Regenerate**) uses the library.
+
+Plans made before the import have no library ids, so their page shows no animations. Regenerate a week, or retype an exercise as its library name, to add them.
 
 ## 4. CI/CD (GitHub Actions)
 
@@ -553,9 +609,13 @@ src/
   config.ts             zod-validated env
   api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick,
                         pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
-                        cards.ts: the test card; icons.ts: /favicon.ico and /icons/*
+                        cards.ts: the test card; icons.ts: /favicon.ico and /icons/*;
+                        workout-page.ts: the Show me how page at /w/<code>
   pact/                 model.ts: the pact shape and its validation
-  card/                 card.ts: fills the workout_card template; service.ts: whose card is due on each tick, test sends
+  card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how codes;
+                        service.ts: whose card is due on each tick, test sends
+  exercise/             catalog.ts: the exercise library (data/exercises.json); dataset.ts: turns
+                        free-exercise-db into it
   checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
@@ -575,6 +635,9 @@ web/                    setup.html: the pact setup page (plain HTML + script, se
   icons/                the app icon: icon.svg (page header and browser tab), favicon.ico, apple-touch-icon.png
                         (phone home screen), app-icon-1024.png (Meta app icon, business profile photo).
                         Served by src/api/icons.ts at /favicon.ico and /icons/<file>; only those four files
+data/                   exercises.json: the exercise library, written by scripts/import-exercises.ts (3.7)
+scripts/                animations/make.py: make the exercise clips (3.7); describe-exercises.ts: write their text;
+                        import-exercises.ts: upload the clips and write data/exercises.json
 infra/                  Bicep (main.bicep → modules/resources.bicep, modules/containerapp.bicep)
   hooks/                preprovision hook: keep the running image when provisioning
 ```

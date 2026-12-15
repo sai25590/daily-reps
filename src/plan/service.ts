@@ -1,3 +1,4 @@
+import { Catalog } from '../exercise/catalog';
 import type { Logger } from '../logger';
 import { DAYS, type Day, type Pact } from '../pact/model';
 import type { Store } from '../store/types';
@@ -25,7 +26,7 @@ function tidy(days: Record<Day, PlannedDay>): Record<Day, PlannedDay> {
           minutes: Math.max(0, Math.min(180, Math.round(Number(day.minutes) || 0))),
           exercises: (day.exercises ?? [])
             .slice(0, 15)
-            .map((e) => ({ name: clip(e.name, 80), detail: clip(e.detail, 160) }))
+            .map((e) => ({ name: clip(e.name, 80), detail: clip(e.detail, 160), ...(e.exerciseId ? { exerciseId: clip(e.exerciseId, 64) } : {}) }))
             .filter((e) => e.name),
           notes: clip(day.notes, 600),
         },
@@ -41,6 +42,7 @@ export class PlanService {
     readonly planner: Planner,
     private readonly logger: Logger,
     private readonly now: () => Date = () => new Date(),
+    private readonly catalog: Catalog = Catalog.empty,
   ) {}
 
   weeks(pact: Pact) {
@@ -73,6 +75,7 @@ export class PlanService {
   private async save(pact: Pact, weekStart: string, days: Record<Day, PlannedDay>, source: WeekPlan['source'], version?: string): Promise<SaveResult> {
     const id = planId(pact.id, weekStart);
     const at = this.now().toISOString();
+    days = this.withExerciseIds(days);
     const existing = await this.store.getPlan(id);
     const plan: WeekPlan = {
       id,
@@ -92,6 +95,25 @@ export class PlanService {
     }
     if (result !== 'ok') return { ok: false, reason: 'conflict' };
     return { ok: true, plan: (await this.store.getPlan(id))! };
+  }
+
+  /**
+   * Keep an exercise's library id only if it's in the library; else look the name up (an exercise typed on
+   * the setup page gets its animation when the name matches the library's). No match: no id, and no animation.
+   */
+  private withExerciseIds(days: Record<Day, PlannedDay>): Record<Day, PlannedDay> {
+    return Object.fromEntries(
+      DAYS.map((d) => [
+        d,
+        {
+          ...days[d],
+          exercises: days[d].exercises.map(({ exerciseId, ...e }) => {
+            const id = this.catalog.resolve(exerciseId, e.name);
+            return id ? { ...e, exerciseId: id } : e;
+          }),
+        },
+      ]),
+    ) as Record<Day, PlannedDay>;
   }
 
   private running: Promise<{ generated: number; failed: number }> | undefined;
