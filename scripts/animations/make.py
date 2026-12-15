@@ -94,13 +94,18 @@ class Foundry:
             wait = self.last + MIN_GAP - time.time()
             if wait > 0:
                 time.sleep(wait)
-            if time.time() - self.tok_at > 45 * 60:
+            if time.time() - self.tok_at > 20 * 60:
                 self.tok, self.tok_at = token(), time.time()
             self.last = time.time()
             try:
                 return self._call(prompt, [a, b], size)
             except urllib.error.HTTPError as e:
                 body = e.read().decode(errors="replace")
+                if e.code == 401 and attempt < 5:
+                    # az hands out its cached token until it is nearly expired: force a fresh one
+                    log("    401, refreshing the sign-in token")
+                    self.tok_at = 0.0
+                    continue
                 if e.code == 429 or e.code >= 500:
                     m = re.search(r"retry after (\d+) seconds", body)
                     pause = int(m.group(1)) + 2 if m else 30 * (attempt + 1)

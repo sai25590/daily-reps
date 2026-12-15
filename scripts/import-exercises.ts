@@ -60,7 +60,7 @@ console.log(`Uploading the clips of ${library.length} exercises to ${account}/${
 execFileSync(
   'az',
   ['storage', 'blob', 'upload-batch', '--auth-mode', 'login', '--account-name', account, '--destination', container,
-    '--source', staging, '--overwrite', '--content-type', 'image/webp', '--content-cache-control', 'public, max-age=604800',
+    '--source', staging, '--overwrite', '--content-type', 'image/webp', '--content-cache-control', 'public,max-age=604800', // no spaces: on Windows the args go through a shell unquoted
     '--only-show-errors'],
   { stdio: 'inherit', shell: process.platform === 'win32' },
 );

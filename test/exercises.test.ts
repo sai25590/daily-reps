@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
@@ -62,7 +62,8 @@ describe('the exercise library', () => {
     expect(Catalog.load(join(dir, 'ok.json')).size).toBe(2);
     writeFileSync(join(dir, 'bad.json'), JSON.stringify([{ id: 'x', name: 'y', media: 'http://insecure/x.webp' }]));
     expect(() => Catalog.load(join(dir, 'bad.json'))).toThrow();
-    expect(Catalog.load().size).toBe(0); // the repo's own file starts empty
+    // The repo's own file (empty until the first import) loads whole.
+    expect(Catalog.load().size).toBe((JSON.parse(readFileSync('data/exercises.json', 'utf8')) as unknown[]).length);
   });
 
   it('keeps bodyweight exercises from free-exercise-db that have two photos and an animation, one per name', () => {
