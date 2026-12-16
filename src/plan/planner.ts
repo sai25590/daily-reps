@@ -3,7 +3,7 @@ import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import { Catalog } from '../exercise/catalog';
 import { DAYS, type Day, type Pact } from '../pact/model';
-import { addDays, type PlannedDay, type WeekPlan } from './model';
+import { addDays, mondayOf, type PlannedDay, type WeekPlan } from './model';
 
 /** Writes one week of workouts for a pact. */
 export interface Planner {
@@ -49,12 +49,17 @@ Each week you write a fresh plan for Monday to Sunday. Each day has a kind:
 - challenge: a single harder, measurable effort (for example most push-ups in 3 minutes, or a timed circuit) that people can compare. Say how to score it.
 - optional: suggest something easy and enjoyable; nobody is penalised for skipping it.
 
+Plan the week as a whole, like a good coach:
+- Give each day one clear focus that fits its kind, and make the days build an arc: for example slow strength, legs and balance, core and mobility, recovery, full body, then the challenge. Spread the work so the same muscles aren't hit hard two days running, and make light and optional days real recovery.
+- Give each session a shape: a short warm-up, then the main part as rounds or a circuit (for example "3 rounds"), and a short finisher or cool-down where there's time.
+- Use tempo, holds and each-side counts where they make an exercise better ("3 s down, 1 s up", "each leg").
+- Progress from week to week. The input says which week of the pact this is and shows the recent weeks with their reps and times: build on them (a little more reps, time or difficulty), and from time to time repeat a past challenge so people can beat their own score. Still change the exercises, structure or focus so the week feels new.
+
 Rules:
-- Respect the group's notes on equipment, space, injuries and goals. Only use equipment the notes mention; with no notes, use bodyweight only.
-- Fit each day in its time. Include a short warm-up on workout and challenge days.
-- Make this week clearly different from the recent weeks you are shown (different exercises, structure or focus) while still building on them.
-- For each exercise give sets and reps or time, and one short cue, in "detail" (under 80 characters).
-- Use "notes" for an easier and a harder version, in one or two short sentences (under 200 characters in all). The whole day is sent as one phone message with little room, so be brief.
+- Respect the group's notes on equipment, space, injuries and goals. Only use equipment the notes mention; with no notes, use bodyweight only. Use what the notes say about the people (who they are, what they want) to make the plan feel written for them.
+- Fit each day in its time.
+- For each exercise give sets and reps or time, and one short cue, in "detail" (under 80 characters). The morning card shows the exercises with these details, so keep them short.
+- "notes" are shown on the day's how-to page, not in the message. Use them (under 500 characters, short lines separated by line breaks) for how to run the session: the warm-up, the rounds and rest, the finisher or cool-down, how to score a challenge, then an easier and a harder version.
 - Keep titles short (under 40 characters). Write plainly; no emoji.
 - Set "exerciseId" as the input says.`;
 
@@ -64,6 +69,13 @@ function libraryText(catalog: Catalog): string {
   const lines = catalog.entries.map((e) => `${e.id}: ${e.title} (${[e.category, e.muscles[0]].filter(Boolean).join(', ')})`);
   return `Exercise library, all bodyweight (id: name (kind, main muscle)). Pick exercises from it whenever one fits: set "exerciseId" to its id, and "name" to a short, plainly capitalised version of its name. Leave "exerciseId" empty ("") for anything the library doesn't have, such as a walk, a wall sit or equipment the group's notes mention.
 ${lines.join('\n')}`;
+}
+
+/** Which week of the pact `weekStart` is (1 = the week it starts), or undefined before the start or without one. */
+export function weekNumber(startsOn: string | undefined, weekStart: string): number | undefined {
+  if (!startsOn) return undefined;
+  const days = (Date.parse(`${weekStart}T00:00:00Z`) - Date.parse(`${mondayOf(startsOn)}T00:00:00Z`)) / 86_400_000;
+  return days >= 0 ? Math.floor(days / 7) + 1 : undefined;
 }
 
 type ParseClient = { responses: Pick<OpenAI['responses'], 'parse'> };
@@ -82,14 +94,19 @@ export class GptPlanner implements Planner {
     const days = DAYS.map((d, i) => `- ${d} (${addDays(weekStart, i)}): ${pact.week[d].slot}`).join('\n');
     const history = recent.length
       ? recent
-          .map((w) => `Week of ${w.weekStart}:\n` + DAYS.map((d) => `- ${d}: ${w.days[d].title}: ${w.days[d].exercises.map((e) => e.name).join(', ')}`).join('\n'))
+          .map(
+            (w) =>
+              `Week of ${w.weekStart}:\n` +
+              DAYS.map((d) => `- ${d}: ${w.days[d].title}: ${w.days[d].exercises.map((e) => (e.detail ? `${e.name} (${e.detail})` : e.name)).join(', ')}`).join('\n'),
+          )
           .join('\n\n')
       : 'None: this is the first week.';
+    const n = weekNumber(pact.startsOn, weekStart);
 
     const response = await this.client.responses.parse({
       model: this.model,
       instructions: SYSTEM,
-      input: `Plan the week starting Monday ${weekStart} for a pact of ${pact.members.length} people.
+      input: `Plan the week starting Monday ${weekStart} for a pact of ${pact.members.length} people.${n ? ` This is week ${n} of the pact.` : ''}
 
 Time per day: ${pact.training.minutes} minutes.
 
@@ -103,7 +120,7 @@ Recent weeks, to vary from:
 ${history}
 
 ${libraryText(this.catalog)}`,
-      reasoning: { effort: 'medium' },
+      reasoning: { effort: 'high' },
       max_output_tokens: 16000,
       text: { format: zodTextFormat(weekOutput, 'week_plan') },
     });

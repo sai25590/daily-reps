@@ -49,7 +49,7 @@ const STYLE = `
   ol.steps { margin: 6px 0 0; padding-left: 22px; list-style: decimal; }
   ol.steps li { margin: 4px 0; }
   .tip { margin: 8px 0 0; font-size: 15px; }
-  .notes { background: var(--note-bg); border-radius: 10px; padding: 12px 14px; margin-top: 4px; }
+  .notes { background: var(--note-bg); border-radius: 10px; padding: 12px 14px; margin-top: 4px; white-space: pre-line; }
 `;
 
 function page(title: string, body: string, imgSrc: string) {
