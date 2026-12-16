@@ -2,7 +2,7 @@ import './telemetry'; // keep first
 import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
-import { WorkoutLinks } from './card/link';
+import { RecordLinks, WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
 import { Catalog } from './exercise/catalog';
 import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
@@ -10,7 +10,9 @@ import { Conversation } from './chat/conversation';
 import { CheckInService } from './checkin/service';
 import { Notifier } from './notify/notifier';
 import { RoutineService } from './routine/service';
-import { loadConfig } from './config';
+import { loadConfig, publicUrl } from './config';
+import type { Member, Pact } from './pact/model';
+import { localDate } from './plan/model';
 import { createLogger } from './logger';
 import { CosmosStore } from './store/cosmos';
 import { GptPlanner, unconfiguredPlanner } from './plan/planner';
@@ -61,8 +63,14 @@ async function main() {
     eveningReminder: config.EVENING_REMINDER_TEMPLATE,
     weeklySummary: config.WEEKLY_SUMMARY_TEMPLATE,
   });
-  conversation = new Conversation(store, new CheckInService(store), coach, notifier, enqueue, logger);
-  const routine = new RoutineService(store, notifier, logger);
+  // Track-record pages (/me/<code>): linked from "stats" in the chat and from the Sunday summary.
+  const recordLinks = new RecordLinks(config.API_KEY);
+  const base = publicUrl(config);
+  const recordToken = (pact: Pact, member: Member, today: string) => recordLinks.token(pact.id, member.id, today);
+  conversation = new Conversation(store, new CheckInService(store), coach, notifier, enqueue, logger, undefined, (pact, member) =>
+    `${base}/me/${recordToken(pact, member, localDate(new Date(), member.timeZone))}`,
+  );
+  const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON });
 
   const catalog = Catalog.load();
   const planner = openai ? new GptPlanner(openai, config.PLANNER_MODEL, catalog) : unconfiguredPlanner;
@@ -81,7 +89,7 @@ async function main() {
 
   const app = buildServer({ config, runner, store, plans, cards, routine, catalog, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
-  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off', exercises: catalog.size }, 'started');
+  logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off', exercises: catalog.size, publicUrl: base }, 'started');
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'shutting down');
