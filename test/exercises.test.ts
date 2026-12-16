@@ -194,6 +194,7 @@ describe('the workout page', () => {
     expect(res.body).toContain('Plank &lt;hold&gt;');
     expect(res.body.match(/<figure>/g)).toHaveLength(2);
     expect(res.body).toContain('💡 Knees down');
+    expect(res.body).toContain('white-space: pre-line'); // line breaks in the notes show as lines
   });
 
   it('answers an expired, tampered or unknown link with a friendly 404', async () => {

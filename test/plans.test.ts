@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { DAYS, DEFAULT_WEEK, type Day, type Pact } from '../src/pact/model';
 import { addDays, mondayOf, pactWeeks, type PlannedDay } from '../src/plan/model';
-import { GptPlanner, PlannerError, unconfiguredPlanner, type Planner } from '../src/plan/planner';
+import { GptPlanner, PlannerError, unconfiguredPlanner, weekNumber, type Planner } from '../src/plan/planner';
 import { PlanService } from '../src/plan/service';
 import { MemoryStore } from '../src/store/memory';
 import type { SweepResult } from '../src/work/runner';
@@ -66,7 +66,7 @@ describe('GptPlanner', () => {
     expect(days.mon.title).toBe('W mon');
     const params = parse.mock.calls[0]![0] as { model: string; reasoning: { effort: string }; text: { format: { type: string; strict: boolean } }; instructions: string; input: string };
     expect(params.model).toBe('gpt-5.5');
-    expect(params.reasoning.effort).toBe('medium');
+    expect(params.reasoning.effort).toBe('high');
     expect(params.text.format.type).toBe('json_schema');
     expect(params.text.format.strict).toBe(true);
     expect(params.instructions).toContain('coach');
@@ -74,7 +74,22 @@ describe('GptPlanner', () => {
     expect(params.input).toContain('20 minutes');
     expect(params.input).toContain('- sat (2026-12-05): challenge');
     expect(params.input).toContain('Week of 2026-11-23');
-    expect(params.input).toContain('Old mon');
+    expect(params.input).toContain('- mon: Old mon: Squats (3 x 12)'); // the old reps, to progress from
+    expect(params.input).not.toContain('of the pact.'); // no start date, no week number
+  });
+
+  it('tells the planner which week of the pact it is', async () => {
+    const { client, parse } = fakeClient(ok(week('W')));
+    // Starts on a Thursday: that week is week 1, and two Mondays later is week 3.
+    await new GptPlanner(client, 'm').planWeek({ pact: pact({ startsOn: '2026-11-19' }), weekStart: '2026-11-30', recent: [] });
+    expect((parse.mock.calls[0]![0] as { input: string }).input).toContain('This is week 3 of the pact.');
+  });
+
+  it('numbers weeks from the Monday of the start date', () => {
+    expect(weekNumber('2026-11-19', '2026-11-16')).toBe(1);
+    expect(weekNumber('2026-11-19', '2026-11-30')).toBe(3);
+    expect(weekNumber('2026-11-19', '2026-11-09')).toBeUndefined(); // before the start
+    expect(weekNumber(undefined, '2026-11-30')).toBeUndefined();
   });
 
   it('turns a refusal or an incomplete answer into a PlannerError', async () => {

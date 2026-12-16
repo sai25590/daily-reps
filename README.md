@@ -263,14 +263,14 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
    - **Morning cards start on**: the first day cards go out. Leave it empty while you're still setting up; nobody gets anything.
    - **Members**: name; phone with country code, digits only (the same format as `to` in 2.2); time zone (start typing, e.g. `Asia/Kolkata`); when their morning card should arrive; the charity their *partner* donates to when this member misses a day; and the stake per missed day.
    - **The week**: for each day, *workout*, *light* or *challenge* (required, a miss costs the stake) or *optional* (never costs anything). At least one day must be required.
-   - **Training brief for the AI planner**: minutes per day, and what the planner should know: equipment, space, injuries, goals. It's shared by the whole pact.
+   - **Training brief for the AI planner**: minutes per day, and what the planner should know: equipment, space, injuries, goals, who the group is, anything you want to track. It's shared by the whole pact (3.6).
 4. **Save pact**. Mistakes are shown under the field they belong to. Then, under each member, **Send a test card** sends that person today's card at once, whatever the time or start date. It needs this week's plan (step 5) and the approved template (1.1), and the phone must be on the test number's allowed list (section 1, step 2). If Meta refuses, the page shows why.
 5. Back in the list, **Workouts** shows this week and next week:
    - **Generate with AI** writes the week (up to a minute). **Regenerate** replaces it, after asking, because your edits to that week are lost.
    - Change any title, minutes, exercise or note, add or remove exercises, then **Save this week**. The week is then marked *edited by hand*.
    - Without the planner set up (3.6), **Write it by hand** starts an empty week.
 
-**Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. The planner is shown the last 3 weeks and told to vary from them. A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
+**Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. The planner is shown the last 3 weeks and told to vary from them and build on them (3.6). A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
 
 **Morning cards.** Each tick checks every pact with a start date. A member whose card time has passed today, in their own time zone, gets that day's card from the week's plan. The card goes out within 15 minutes of the time set (the tick runs every 15 minutes). Each card has an id made of the pact, the member and the date, so it goes out once however many ticks see it. Details:
 - **Which week:** the plan for the week the member's own date falls in. With members in the US and India, Monday morning in India still reads Monday from the new week's plan.
@@ -507,6 +507,10 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 - **US only:** the deployments are *Data Zone Standard*, so requests are processed inside the US data zone.
 
 **Use it locally:** put `AZURE_OPENAI_ENDPOINT` from `azd env get-value AZURE_OPENAI_ENDPOINT` into `.env`, make sure `az login` is current, and restart `npm run dev`. The `started` log line then shows `planner: gpt-5.5` and `coach: gpt-5.5` instead of `off`. A new role can take a few minutes to apply; until then generating answers 502 and the log shows a 401 from Azure OpenAI.
+
+**What the planner writes.** It plans the week as a whole: each day gets one focus that fits its kind, and the days build an arc (for example slow strength, legs and balance, core and mobility, recovery, full body, then the challenge) without hitting the same muscles hard two days running. Each session has a shape: warm-up, rounds or a circuit, then a finisher or cool-down, with tempo and holds where they help (*3 s down, 1 s up*). It's told which week of the pact this is (counted from **Morning cards start on**) and shown the last 3 weeks with their reps and times, so it makes each week a little harder and sometimes repeats a past challenge so you can beat your own score. Each exercise's sets and reps are kept short, because the morning card lists them. The longer how-to (rounds and rest, how to score a challenge, easier and harder versions) goes in the day's notes, which are on the Show me how page. It runs at *high* reasoning effort, so a week can take a minute.
+
+**Make it personal through the training brief.** The planner knows only what the pact says. Who the group is (*we're twin brothers in different cities*), what you want (*more core strength, better sleep*), and what to track (*a weekly checkpoint: max push-ups and plank*) all go in **Training brief for the AI planner**, and the plan uses them.
 
 The app logs `week planned` (with the model and how long it took) for each week written, and `week plan failed; the next tick retries` when the planner can't be reached.
 
