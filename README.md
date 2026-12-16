@@ -112,6 +112,10 @@ Reply to this message with any questions.
 ```
 Samples: `{{1}}` `Sai`, `{{2}}` `▸ Sai: 4 of 5 done (1 with steps), 1 excused  ▸ Hari: 3 of 5 done, 1 missed ($5)  ▸ Still unpaid: Hari $5`, `{{3}}` `▸ Mon: Push and Brace  ▸ Tue: Legs and Core  ▸ Wed: Easy mobility  ▸ Thu: Full body  ▸ Fri: rest  ▸ Sat: Plank challenge  ▸ Sun: rest`. No buttons.
 
+**`weekly_summary_v2`**: the same summary with a **See your record** button that opens the member's track-record page (2.4). Create it next to `weekly_summary`, with the same body, samples, category and language, and one button: **Add button → Visit website**. **Button text:** `See your record`. **URL type:** *Dynamic*. **Website URL:** your `API_URL` followed by `/me/` (`azd env get-value API_URL`); if the form shows `{{1}}` next to the box, it adds that part itself. For the sample, Meta wants the whole address with an example code: `<API_URL>/me/WyJjcmV3Iiwic2FpIiwiMjAyNi0xMi0xMyJd.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code for each member every Sunday.
+
+**Order matters:** wait until `weekly_summary_v2` is **Active**, then switch to it: locally, set `WEEKLY_SUMMARY_TEMPLATE=weekly_summary_v2` and `SUMMARY_LINK_BUTTON=true` in `.env` (2.1). Azure doesn't set these two, so the app there uses the defaults in `src/config.ts`: change those two defaults on a branch and merge it, which deploys it (section 4). Switching before it's Active makes every summary sent as a template fail with 132001. Until then the old `weekly_summary` keeps working: members inside the 24-hour window get the link in the text anyway, and anyone can text `stats`.
+
 The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and `WEEKLY_SUMMARY_TEMPLATE` (2.1); the defaults are the names above.
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
@@ -159,7 +163,9 @@ npm install
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
 | `MORNING_CARD_TEMPLATE` | Leave it as `workout_card_v2` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
 | `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
-| `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently |
+| `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to `weekly_summary_v2` once it's Active (with `SUMMARY_LINK_BUTTON`) |
+| `SUMMARY_LINK_BUTTON` | Leave it as `false` until `weekly_summary_v2` is Active | Whether the weekly summary template has the **See your record** link button (1.2). `true` only together with `WEEKLY_SUMMARY_TEMPLATE=weekly_summary_v2`. Wrong: Meta refuses every summary sent as a template |
+| `PUBLIC_URL` | Leave it empty | The app's own address, for the track-record link it sends in the chat (2.4). Empty: locally `http://localhost:8080`; in Azure it's worked out from `CONTAINER_APP_NAME` and `CONTAINER_APP_ENV_DNS_SUFFIX`, which Container Apps sets on every app. Set it only to send links to another address, such as a tunnel to your PC |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
 Generate the two made-up values with:
@@ -295,7 +301,9 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 
 **Evening reminder.** From 20:00 (member's time), on a required day with nothing logged yet, the member gets one reminder with **Done**, **Walked 10k** and **Excuse** buttons. Not sent after 23:00. Inside the 24-hour window it's a message with reply buttons; a tap comes back like a card button.
 
-**Weekly summary.** On Sunday from 18:00, each member gets the week (done, steps, excused and missed per member, and what's unpaid) and next week's plan, one title per day. Not sent after 23:00.
+**Weekly summary.** On Sunday from 18:00, each member gets the week (done, steps, excused and missed per member, and what's unpaid), next week's plan, one title per day, and a link to their track record (below). Not sent after 23:00.
+
+**Track record.** Texting `stats` (or `history`, `my record`, `dashboard`, `progress`) gets the member a private link to their track-record page, and the Sunday summary carries one too. The page shows their current and best streak (required days done in a row; excused, swapped and optional days don't break it), their done rate (required days done, of those done or missed), every workout including bonus ones on optional days, and what's unpaid; a calendar of every day since the pact started, one square per day with a symbol for done, 10k steps, bonus, missed, excused and swapped; a bar per week; and each member's rate, streak and last 14 days side by side. The link names the pact and member and is signed (like the Show me how links), so nobody can open someone else's page by changing it. It works for 30 days.
 
 **Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works. Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
 
@@ -318,7 +326,10 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail, exerciseId }], notes }, … sun }, version }` (`version` only when the week exists; `exerciseId` is optional, see 3.7). `409` if it changed in between |
 | `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
 
-One page needs no key: `GET /w/<code>`, the **Show me how** page a card links to (1.1). The signed code is the key; a wrong or expired one gets a page saying the link has expired.
+Two pages need no key; the signed code in the address is the key, and a wrong or expired one gets a page saying the link has expired:
+
+- `GET /w/<code>`: the **Show me how** page a card links to (1.1). Works for 14 days.
+- `GET /me/<code>`: a member's **track record** (2.4), sent when they text `stats` and with the Sunday summary. Works for 30 days.
 
 Only this week and next week can be generated or saved (`400` otherwise).
 
@@ -614,13 +625,15 @@ src/
   api/                  Fastify server: webhook (verify + signature), notifications, /internal/tick,
                         pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
                         cards.ts: the test card; icons.ts: /favicon.ico and /icons/*;
-                        workout-page.ts: the Show me how page at /w/<code>
+                        workout-page.ts: the Show me how page at /w/<code>;
+                        record-page.ts: the track-record page at /me/<code>
   pact/                 model.ts: the pact shape and its validation
-  card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how codes;
+  card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how and track-record codes;
                         service.ts: whose card is due on each tick, test sends
   exercise/             catalog.ts: the exercise library (data/exercises.json); dataset.ts: turns
                         free-exercise-db into it
-  checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID
+  checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID;
+                        record.ts: a member's streaks, rate and every day since the start
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
   notify/               notifier.ts: text inside the 24-hour window, the approved template outside it

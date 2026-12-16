@@ -26,6 +26,8 @@ export interface TemplateNotice {
   params: string[];
   /** Buttons, in order: the template's quick replies get `id` as their payload; as text, they're reply buttons. */
   buttons?: ReplyButton[];
+  /** For a template whose first button is a dynamic Visit website link: the part that replaces its {{1}}. */
+  link?: string;
 }
 
 export class Notifier {
@@ -50,8 +52,10 @@ export class Notifier {
       return 'text';
     }
     const components: unknown[] = [{ type: 'body', parameters: template.params.map((t) => ({ type: 'text', text: t })) }];
+    if (template.link) components.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: template.link }] });
+    const first = template.link ? 1 : 0;
     (template.buttons ?? []).forEach((b, i) =>
-      components.push({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: b.id }] }),
+      components.push({ type: 'button', sub_type: 'quick_reply', index: String(i + first), parameters: [{ type: 'payload', payload: b.id }] }),
     );
     await this.enqueue(id, { requestId: id, to: member.phone, reference: id, template: { name: template.name, language: this.templates.language, components } });
     return 'template';

@@ -38,6 +38,11 @@ export class RoutineService {
     private readonly notifier: Pick<Notifier, 'send' | 'update' | 'templates'>,
     private readonly logger: Logger,
     private readonly now: () => Date = () => new Date(),
+    /**
+     * The track-record link for the Sunday summary: `token` makes a member's signed code, `base` is the app's
+     * address. The text summary always carries it; the template only when `button` (weekly_summary_v2, README 1.2).
+     */
+    private readonly record?: { token: (pact: Pact, member: Member, today: string) => string; base: string; button: boolean },
   ) {}
 
   async run(): Promise<RoutineResult> {
@@ -161,6 +166,7 @@ export class RoutineService {
     const next = await plan(addDays(monday, 7));
     const days = next ? DAYS.map((d) => `${d[0]!.toUpperCase()}${d.slice(1)}: ${short(next.days[d])}`) : [];
 
+    const token = this.record?.token(pact, member, today);
     // Template `weekly_summary` (README 1.2): a variable can't hold line breaks, so items are run together with ▸.
     const bullets = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('  ');
     const thisWeek = bullets([...lines, ...(unpaid.length ? [`Still unpaid: ${unpaid.map((u) => `${u.name} ${u.total}`).join(', ')}`] : [])]);
@@ -171,6 +177,7 @@ export class RoutineService {
       `*This week*\n${list(lines)}`,
       ...(unpaid.length ? [`*Still unpaid*\n${list(unpaid.map((u) => `${u.name}: ${u.total}`))}`] : []),
       `*Next week*\n${days.length ? list(days) : nextWeek}`,
+      ...(token ? [`📈 Your track record: ${this.record!.base}/me/${token}`] : []),
       'Ask me anything about it.',
     ].join('\n\n');
 
@@ -181,6 +188,7 @@ export class RoutineService {
       {
         name: this.notifier.templates.weeklySummary,
         params: [param(member.name, 40, 'there'), param(thisWeek, 450, 'nothing logged'), param(nextWeek, 350, 'not written yet')],
+        ...(token && this.record!.button ? { link: token } : {}),
       },
     );
     this.logger.info({ pact: pact.id, member: member.id, week: monday }, 'weekly summary queued');

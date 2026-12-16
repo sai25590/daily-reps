@@ -39,10 +39,22 @@ const schema = z
     PARTNER_UPDATE_TEMPLATE: z.string().trim().min(1).default('partner_update'),
     EVENING_REMINDER_TEMPLATE: z.string().trim().min(1).default('evening_reminder'),
     WEEKLY_SUMMARY_TEMPLATE: z.string().trim().min(1).default('weekly_summary'),
+    // Whether that template has the "See your record" link button (weekly_summary_v2 does, weekly_summary doesn't).
+    // Turn it on only once weekly_summary_v2 is Active in WhatsApp Manager: until then Meta refuses the template.
+    SUMMARY_LINK_BUTTON: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     // The language the templates were approved in: "en" is English, "en_US" is English (US).
     TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),
 
     APPLICATIONINSIGHTS_CONNECTION_STRING: z.string().optional(),
+
+    // The app's own address, for links it sends in chat (the track-record page). Usually left empty: in Azure it
+    // comes from CONTAINER_APP_NAME and CONTAINER_APP_ENV_DNS_SUFFIX, which Container Apps sets on every app.
+    PUBLIC_URL: z.string().trim().url().optional().or(z.literal('').transform(() => undefined)),
+    CONTAINER_APP_NAME: z.string().trim().optional(),
+    CONTAINER_APP_ENV_DNS_SUFFIX: z.string().trim().optional(),
   })
   .superRefine((c, ctx) => {
     if (c.STORE_DRIVER === 'cosmos' && !c.COSMOS_ENDPOINT) {
@@ -59,4 +71,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid configuration:\n${details}`);
   }
   return result.data;
+}
+
+/** The app's public address, without a trailing slash: PUBLIC_URL, else the Container App's, else localhost. */
+export function publicUrl(c: Pick<Config, 'PUBLIC_URL' | 'CONTAINER_APP_NAME' | 'CONTAINER_APP_ENV_DNS_SUFFIX' | 'PORT'>): string {
+  if (c.PUBLIC_URL) return c.PUBLIC_URL.replace(/\/+$/, '');
+  if (c.CONTAINER_APP_NAME && c.CONTAINER_APP_ENV_DNS_SUFFIX) return `https://${c.CONTAINER_APP_NAME}.${c.CONTAINER_APP_ENV_DNS_SUFFIX}`;
+  return `http://localhost:${c.PORT}`;
 }

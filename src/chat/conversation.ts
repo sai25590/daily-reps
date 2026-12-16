@@ -1,5 +1,6 @@
 import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInService } from '../checkin/service';
 import { DAY_CLOSES, formatMoney, isRequired, localTime, payee, swappedInto, type CheckIn } from '../checkin/model';
+import { RECORD_LINK_DAYS } from '../card/link';
 import type { Logger } from '../logger';
 import { maskPhone } from '../logger';
 import type { Notifier } from '../notify/notifier';
@@ -18,6 +19,7 @@ export const HELP = `Here's what I understand:
 - Tap Done, Swap or Excuse on a card, or send "done", "swap" or "excuse" for today.
 - Walked 10,000 steps instead of the workout? Send "steps": it counts as done.
 - Missed a day? Send "paid" once you've donated what you owe.
+- Send "stats" for your track record: your streak, every day since the start, and how the pact is doing.
 - Ask me anything about the pact, like "summarize my week", "how did my partners do?" or "what do I owe?"
 - Send STOP to pause all messages, START to resume.`;
 
@@ -41,6 +43,8 @@ export class Conversation {
     private readonly enqueue: (id: string, n: { requestId: string; to: string; text: string; reference?: string }) => Promise<unknown>,
     private readonly logger: Logger,
     private readonly now: () => Date = () => new Date(),
+    /** The address of a member's track-record page (a fresh signed link). Unset: "stats" says it isn't available. */
+    private readonly recordLink?: (pact: Pact, member: Member) => string,
   ) {}
 
   async handle(m: IncomingMessage): Promise<void> {
@@ -69,6 +73,11 @@ export class Conversation {
     const text = m.text?.trim();
     if (!text) return reply('I can only read text for now. ' + HELP);
     if (/^(help|\?|menu|commands)$/i.test(text)) return reply(HELP);
+    if (isStatsCommand(text)) {
+      log.info({ pact: pact.id, member: member.id }, 'record link sent');
+      if (!this.recordLink) return reply('Your track record isn\'t available yet.');
+      return reply(`📈 *Your track record*\n${this.recordLink(pact, member)}\n\nYour streak, every day since the pact started, and how everyone is doing. The link is just for you and works for ${RECORD_LINK_DAYS} days.`);
+    }
     if (isPaidCommand(text)) {
       const result = await this.checkIns.pay(pact, member);
       log.info({ pact: pact.id, member: member.id, changed: !!result.news }, 'paid');
@@ -169,4 +178,9 @@ function status(pact: Pact, m: Member, date: string, mine: CheckIn[], today: str
   if (date === today) return `no check-in yet today${extra}`;
   if (!required) return 'skipped (optional, nothing owed)';
   return date === addDays(today, -1) ? `no check-in yet, open until ${DAY_CLOSES} today${extra}` : `no check-in${extra}`;
+}
+
+/** "stats", "history", "my record", "dashboard"…: asking for the track-record page. */
+export function isStatsCommand(text: string): boolean {
+  return /^(my\s+)?(stats|statistics|history|record|track record|dashboard|progress)$/.test(text.trim().toLowerCase().replace(/[.!?]+$/, '').trim());
 }
