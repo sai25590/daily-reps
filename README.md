@@ -99,7 +99,7 @@ Tap Done if you finished it, Walked 10k if you walked 10,000 steps instead, or E
 ```
 Samples: `{{1}}` `Sai`, `{{2}}` `Thursday · Workout day: Push and Brace`. **Add button → Custom**, three, in this order: `Done`, `Walked 10k`, `Excuse` (the app tags them *done*, *steps*, *excuse* with the date).
 
-**`weekly_summary`**: on Sunday at 18:00.
+**`weekly_summary`**: on Sunday at 18:00. The app now sends `weekly_summary_v2` below, the same summary with a button; this one is only for going back.
 ```
 Hi {{1}}, here is the weekly summary from your workout pact.
 
@@ -115,7 +115,7 @@ Samples: `{{1}}` `Sai`, `{{2}}` `▸ Sai: 4 of 5 done (1 with steps), 1 excused 
 
 **`weekly_summary_v2`**: the same summary with a **See your record** button that opens the member's track-record page (2.4). Create it next to `weekly_summary`, with the same body, samples, category and language, and one button: **Add button → Visit website**. **Button text:** `See your record`. **URL type:** *Dynamic*. **Website URL:** your `API_URL` followed by `/me/` (`azd env get-value API_URL`); if the form shows `{{1}}` next to the box, it adds that part itself. For the sample, Meta wants the whole address with an example code: `<API_URL>/me/WyJjcmV3Iiwic2FpIiwiMjAyNi0xMi0xMyJd.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code for each member every Sunday.
 
-**Order matters:** wait until `weekly_summary_v2` is **Active**, then switch to it: locally, set `WEEKLY_SUMMARY_TEMPLATE=weekly_summary_v2` and `SUMMARY_LINK_BUTTON=true` in `.env` (2.1). Azure doesn't set these two, so the app there uses the defaults in `src/config.ts`: change those two defaults on a branch and merge it, which deploys it (section 4). Switching before it's Active makes every summary sent as a template fail with 132001. Until then the old `weekly_summary` keeps working: members inside the 24-hour window get the link in the text anyway, and anyone can text `stats`.
+**Which one is used:** the app sends `weekly_summary_v2` (the default since it was approved). Members inside the 24-hour window get plain text with the link written out, so the button matters only for the others. Once v2 is Active you can delete `weekly_summary` in WhatsApp Manager. To go back to it, set `WEEKLY_SUMMARY_TEMPLATE=weekly_summary` and `SUMMARY_LINK_BUTTON=false` together (2.1): a mismatch makes every summary sent as a template fail with 132001. When setting up a new number, create `weekly_summary_v2` and wait for it to be **Active** before the first Sunday.
 
 The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and `WEEKLY_SUMMARY_TEMPLATE` (2.1); the defaults are the names above.
 
@@ -164,8 +164,8 @@ npm install
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
 | `MORNING_CARD_TEMPLATE` | Leave it as `workout_card_v2` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
 | `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
-| `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to `weekly_summary_v2` once it's Active (with `SUMMARY_LINK_BUTTON`) |
-| `SUMMARY_LINK_BUTTON` | Leave it as `false` until `weekly_summary_v2` is Active | Whether the weekly summary template has the **See your record** link button (1.2). `true` only together with `WEEKLY_SUMMARY_TEMPLATE=weekly_summary_v2`. Wrong: Meta refuses every summary sent as a template |
+| `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary_v2` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to go back to the older `weekly_summary` (with `SUMMARY_LINK_BUTTON=false`) |
+| `SUMMARY_LINK_BUTTON` | Leave it as `true` | Whether the weekly summary template has the **See your record** link button (1.2). `weekly_summary_v2` does; set `false` only together with `WEEKLY_SUMMARY_TEMPLATE=weekly_summary`, which has no button. Wrong: Meta refuses every summary sent as a template |
 | `PUBLIC_URL` | Leave it empty | The app's own address, for the track-record link it sends in the chat (2.4). Empty: locally `http://localhost:8080`; in Azure it's worked out from `CONTAINER_APP_NAME` and `CONTAINER_APP_ENV_DNS_SUFFIX`, which Container Apps sets on every app. Set it only to send links to another address, such as a tunnel to your PC |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 

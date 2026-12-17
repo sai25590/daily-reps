@@ -189,6 +189,7 @@ describe('the app\'s public address', () => {
     expect(publicUrl(loadConfig({ ...base, CONTAINER_APP_NAME: 'ca-api-x', CONTAINER_APP_ENV_DNS_SUFFIX: 'blue.eastus2.azurecontainerapps.io' })))
       .toBe('https://ca-api-x.blue.eastus2.azurecontainerapps.io');
     expect(publicUrl(loadConfig({ ...base, PUBLIC_URL: '' }))).toBe('http://localhost:8080');
-    expect(loadConfig(base).SUMMARY_LINK_BUTTON).toBe(false);
+    expect(loadConfig(base).SUMMARY_LINK_BUTTON).toBe(true);
+    expect(loadConfig(base).WEEKLY_SUMMARY_TEMPLATE).toBe('weekly_summary_v2');
   });
 });

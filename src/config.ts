@@ -38,12 +38,12 @@ const schema = z
     // Templates for messages the app starts outside the 24-hour window (README 1.2). Inside it, plain text is sent.
     PARTNER_UPDATE_TEMPLATE: z.string().trim().min(1).default('partner_update'),
     EVENING_REMINDER_TEMPLATE: z.string().trim().min(1).default('evening_reminder'),
-    WEEKLY_SUMMARY_TEMPLATE: z.string().trim().min(1).default('weekly_summary'),
+    WEEKLY_SUMMARY_TEMPLATE: z.string().trim().min(1).default('weekly_summary_v2'),
     // Whether that template has the "See your record" link button (weekly_summary_v2 does, weekly_summary doesn't).
-    // Turn it on only once weekly_summary_v2 is Active in WhatsApp Manager: until then Meta refuses the template.
+    // Set it to false only together with WEEKLY_SUMMARY_TEMPLATE=weekly_summary: otherwise Meta refuses the template.
     SUMMARY_LINK_BUTTON: z
       .enum(['true', 'false'])
-      .default('false')
+      .default('true')
       .transform((v) => v === 'true'),
     // The language the templates were approved in: "en" is English, "en_US" is English (US).
     TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),

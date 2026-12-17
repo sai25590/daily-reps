@@ -193,11 +193,10 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <li><b>A better planner.</b> A weekly arc, rounds and tempo, the week number and the last 3 weeks' reps, so each week builds on the last.</li>
 <li><b>Calm your mind.</b> A 2–3 minute breathing or gratitude practice after each day's workout.</li>
 <li><b>Challenge scores.</b> "score 142", "score plank 1:35": personal bests, the score to beat in the next challenge, and a fixed push-up and plank checkpoint every 4th week.</li>
-<li><b>Track record.</b> Text "stats" for a private page: streaks, done rate, a calendar of every day, a bar per week, scores, and everyone side by side.</li>
+<li><b>Track record.</b> Text "stats" for a private page: streaks, done rate, a calendar of every day, a bar per week, scores, and everyone side by side. The Sunday summary links to it too, with a See your record button.</li>
 <li><b>Streak milestones and cheers.</b> 7, 14, 30 days and new bests are called out; "cheer Hari" sends a nudge.</li>
 </ul></div>
 <div class="card"><h3>Next: not built yet</h3><p class="tag">Ideas, roughly in order.</p><ul>
-<li><b>See your record in the Sunday summary.</b> Built, waiting for Meta to approve <code>weekly_summary_v2</code>.</li>
 <li><b>Sunday question.</b> "Last week was: Too easy / About right / Too hard" steers the next plan.</li>
 <li><b>Pause.</b> Days off for a long trip, without excusing each day.</li>
 <li><b>Partner confirms PAID.</b> Today PAID settles an IOU on the payer's word.</li>
@@ -360,7 +359,7 @@ const S=[
 ['app>claude','GPT-5.5 writes the week','At high reasoning effort, in a fixed JSON shape: per day a title, minutes, exercises (library ids where one fits), notes for the Show me how page and a calm-mind practice.'],
 ['app>cosmos','Tidied and saved','Code clips lengths and keeps only library ids that exist. Saved in plans, where you can edit it or regenerate it on the setup page. If the call fails, the next tick tries again.'],
 ['sched>app','Sunday 6 pm, each local time','The weekly summary is due: everyone\'s week, what\'s unpaid, next week\'s titles and a link to your track record.'],
-['app>meta','Sent to Meta','As text inside the 24-hour window, otherwise the weekly_summary template.'],
+['app>meta','Sent to Meta','As text inside the 24-hour window, otherwise the weekly_summary_v2 template, with a See your record button.'],
 ['meta>you','You get the summary','Your brother gets his at his own 6 pm.']]},
 {n:'Morning card',steps:[
 ['sched>app','6:30 am, each local time','Each person picks the time. The tick finds whose morning it is.'],
