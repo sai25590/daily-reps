@@ -8,6 +8,7 @@ import type { Notifier } from '../notify/notifier';
 import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf, planId } from '../plan/model';
 import type { ChatTurn, Store } from '../store/types';
+import { GOALS_HELP, type GoalService } from '../goals/service';
 import type { Coach } from './coach';
 
 /** WhatsApp allows 4096 characters in a text message. */
@@ -23,6 +24,7 @@ export const HELP = `Here's what I understand:
 - Did a challenge? Send your result, like "score 142", "score plank 1:35" or "score circuit 6:40".
 - Send "cheer" to cheer your partners on, or "cheer Hari you've got this" for one of them.
 - Send "stats" for your track record: your streak, every day since the start, and how the pact is doing.
+${GOALS_HELP}
 - Ask me anything about the pact, like "summarize my week", "how did my partners do?" or "what do I owe?"
 - Send STOP to pause all messages, START to resume.`;
 
@@ -48,6 +50,8 @@ export class Conversation {
     private readonly now: () => Date = () => new Date(),
     /** The address of a member's track-record page (a fresh signed link). Unset: "stats" says it isn't available. */
     private readonly recordLink?: (pact: Pact, member: Member) => string,
+    /** Weekly goals beyond the workout (src/goals). Unset: goal messages go to the coach like any other. */
+    private readonly goals?: GoalService,
   ) {}
 
   async handle(m: IncomingMessage): Promise<void> {
@@ -104,6 +108,11 @@ export class Conversation {
       await reply(result.reply);
       if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
       return;
+    }
+
+    if (this.goals) {
+      const answer = await this.goals.handle(pact, member, text, m.messageId);
+      if (answer !== undefined) return reply(answer);
     }
 
     if (!this.coach.configured) return reply('I can\'t answer questions yet (no AI model is set up). ' + HELP);
@@ -175,6 +184,7 @@ export class Conversation {
       const list = owed.filter((c) => c.memberId === m.id);
       if (list.length) lines.push(`- ${m.name} owes ${totals(list)} to ${list[0]!.owed!.charity}, for ${list.map((c) => `${weekday(c.date)} ${c.date}`).join(', ')}.`);
     }
+    if (this.goals) lines.push(...(await this.goals.facts(pact, member)));
     return lines.join('\n');
   }
 }

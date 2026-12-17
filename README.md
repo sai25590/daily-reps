@@ -6,7 +6,7 @@ Workout routines delivered over WhatsApp. Sends notifications through the offici
 caller ──POST /api/notifications──► app ──► Cosmos "outbox" ──► Graph API /messages
 Meta   ──POST /webhooks/whatsapp ──► app ──► Cosmos "inbox"  ──► Cosmos DB (status, opt-outs)
 scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending,
-                                                      queue the morning cards, reminders, misses and summaries that are due, plan missing weeks
+                                                      queue the morning cards, goal focus, reminders, misses and summaries that are due, plan missing weeks
 member's phone ──GET /w/<code>, /me/<code>──► app: the Show me how and track-record pages (signed links, no key)
 ```
 
@@ -310,13 +310,30 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 
 **Cheers.** `cheer` sends every partner a "Sai cheered you on 👏"; `cheer Hari` sends it to one, and `cheer Hari you've got this` adds a message (up to 140 characters). `kudos` and 👏 work too. It goes like a pact update: plain text inside the partner's 24-hour window, the `partner_update` template outside it, so it needs no new template.
 
-**Track record.** Texting `stats` (or `history`, `my record`, `dashboard`, `progress`) gets the member a private link to their track-record page, and the Sunday summary carries one too. The page shows their current and best streak (required days done in a row; excused, swapped and optional days don't break it), their done rate (required days done, of those done or missed), every workout including bonus ones on optional days, and what's unpaid; a calendar of every day since the pact started, one square per day with a symbol for done, 10k steps, bonus, missed, excused and swapped; a bar per week; each member's rate, streak and last 14 days side by side; and, once anyone has texted a score, their personal bests and a table of every challenge with everyone's result. The link names the pact and member and is signed (like the Show me how links), so nobody can open someone else's page by changing it. It works for 30 days.
+**Track record.** Texting `stats` (or `history`, `my record`, `dashboard`, `progress`) gets the member a private link to their track-record page, and the Sunday summary carries one too. The page shows their current and best streak (required days done in a row; excused, swapped and optional days don't break it), their done rate (required days done, of those done or missed), every workout including bonus ones on optional days, and what's unpaid; a calendar of every day since the pact started, one square per day with a symbol for done, 10k steps, bonus, missed, excused and swapped; a bar per week; each member's rate, streak and last 14 days side by side; and, once anyone has texted a score, their personal bests and a table of every challenge with everyone's result. The link names the pact and member and is signed (like the Show me how links), so nobody can open someone else's page by changing it. It works for 30 days. A member who has set weekly goals (below) also sees a **Your goals** section near the top: this week's progress on each goal and, for earlier weeks, how many goals were hit. Only that member's own page shows it.
 
-**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works. Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+**Weekly goals.** Beyond the workout, each member can keep private goals for the week in the same chat: habits, to-dos and time to put in. For example: 10 chess puzzles, a chess lesson with my son, 3 hours of interview study, swimming and tennis classes, finish the office project, good sleep, the workout every day, call my parents every other day, stay calm.
+- **Planning.** The member sends `plan my week` (or `plan`, `set goals`). From Monday to Saturday that plans the rest of this week; on Sunday it plans next week. They list their goals in their own words, or send `same` for last week's. The AI asks a few questions if it needs them, such as which days the classes are or when the project is due. Then it replies with the week laid out day by day. `ok` saves it; anything else changes the proposal; `cancel` stops. Check-ins like `done` still work in the middle of planning. Sending `plan my week` mid-week re-plans only the days still ahead.
+- **Kinds of goal:**
+  - **count:** "10 puzzles"
+  - **time:** "3 hours"
+  - **days:** "Tue and Thu", "every other day"
+  - **daily:** "good sleep"
+  - **task:** "finish the project by Thu"
+  - **feel:** "keep calm", rated 1–5
+  - **workout:** counted from the pact's check-ins, so it's never logged twice
+- **Logging.** The member texts what they did in their own words, like "did 4 puzzles, called mom, studied 1.5h, calm 4". The AI matches each part to a goal and logs it. The reply says what was logged and where they stand ("Puzzles 6/10 · Study 1.5/3 h"). If something fits no goal, it asks rather than guesses. A message that's resent is never logged twice.
+- **Changes any day.** For example `add: dentist Thu 3pm`, `add task: send slides by Fri`, `move tennis to Sunday` or `drop tennis this week`. The AI turns each into steps (add this on that day, take that off), and the app applies them to the days from today on. Nothing else in the plan changes, and past days never change.
+- **Where they stand.** `goals` shows each goal's progress and today's plan.
+- **Morning focus.** From the member's card time until noon, a short message lists today's goals, what's still open this week, and what to report tonight. It's sent as plain text, so for now it goes only to members who have messaged the number in the last 24 hours. Anyone logging daily is inside that window.
+- **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
+- **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
+
+**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
 
 Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
 
-With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts`, `plans` and `checkins`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
+With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts`, `plans`, `checkins` and `goals`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
 
 The page only calls the JSON endpoints below, so you can also script them. All need `x-api-key`:
 
@@ -454,6 +471,8 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `evening reminder queued` / `weekly summary queued` | app | The 20:00 reminder or the Sunday summary was put in the outbox. The `tick` line's `result.routine` counts reminders, misses and summaries |
 | `routine failed for a member; the next tick retries` | app | Closing days, a reminder or a summary failed for one member; `err` says why |
 | `score` / `cheer` / `record link sent` | app | A member sent a challenge score, a cheer, or `stats` (2.4) |
+| `goal planning started` / `goal planner asked` / `goal plan proposed` / `goal week set` | app | A member is planning their weekly goals in the chat (2.4, Weekly goals) |
+| `goals updated` / `goal focus queued` | app | A member logged or changed goals by text; a morning focus was queued. `goal intake failed` / `goal planner failed` (error): the model call failed and the member was asked to resend |
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
 | `message from a number in no pact` | app | Someone not in any pact wrote to the number |
@@ -490,7 +509,7 @@ What gets created (resource group `rg-<env>`):
 | User-assigned managed identity | Used by the app and the job for ACR, Key Vault, Cosmos and Azure OpenAI. No connection strings or keys anywhere |
 | Key Vault | WhatsApp token, app secret, verify token, API key (referenced by the app and job, not copied into them) |
 | Azure OpenAI `oai-*` | `gpt-5.5` for the planner and the chat coach, and `gpt-image-2.5-sunburst` for making the exercise animations (sections 3.6, 3.7). Called with identities; keys are off |
-| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week), `checkins` (Done / Swap / Excuse, one item per member and day) |
+| Cosmos DB (serverless) | `inbox` / `outbox` (work in progress, kept 30 days), `messages` (status per wamid), `contacts` (opt-out, last inbound time), `pacts` (the groups made on the setup page), `plans` (each pact's workouts, one item per week), `checkins` (Done / Swap / Excuse, one item per member and day), `goals` (each member's weekly goals, plan and what they logged, one item per member and week) |
 | Log Analytics + Application Insights | Logs, traces, request metrics |
 | Container Registry | Images |
 | Storage account `st*`, container `exercise-gifs` | The exercise animations the Show me how page shows (3.7). One loads for anyone with its exact address, which the page needs; the container can't be listed. Your `az login` identity can upload; the app only links to them |
@@ -645,6 +664,9 @@ src/
                         score.ts: challenge scores ("score plank 1:35") and personal bests
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
+  goals/                model.ts: weekly goals (count, time, days, daily, task, feel, workout) and their progress;
+                        planner.ts: GPT plans the week in the chat and reads what members text in;
+                        service.ts: the planning conversation, logging and changes, "goals", the morning focus
   notify/               notifier.ts: text inside the 24-hour window, the approved template outside it
   routine/              service.ts: on each tick, evening reminders, closing days into misses, Sunday summaries
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
@@ -655,7 +677,7 @@ src/
                         runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
   whatsapp/             Graph API client (retry/backoff), webhook types, signature check;
                         lines.ts: the two numbers (workouts, to-do) and per-number contact ids
-  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins): memory | Cosmos DB
+  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins, goals): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)
   icons/                the app icon: icon.svg (page header and browser tab), favicon.ico, apple-touch-icon.png

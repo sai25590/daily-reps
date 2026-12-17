@@ -133,6 +133,7 @@ var cosmosContainerSpecs = [
   { name: 'pacts', ttl: 0 }
   { name: 'plans', ttl: 0 }
   { name: 'checkins', ttl: 0 }
+  { name: 'goals', ttl: 0 }
   { name: 'inbox', ttl: 30 * 24 * 3600 }
   { name: 'outbox', ttl: 30 * 24 * 3600 }
 ]

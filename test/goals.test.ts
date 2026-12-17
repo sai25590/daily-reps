@@ -1,0 +1,341 @@
+import { describe, expect, it, vi } from 'vitest';
+import { renderRecord } from '../src/api/record-page';
+import type { Coach } from '../src/chat/coach';
+import { Conversation, HELP } from '../src/chat/conversation';
+import { pactRecords } from '../src/checkin/record';
+import { CheckInService } from '../src/checkin/service';
+import { goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
+import { GptGoalPlanner, type GoalPlanner, type IntakeResult, type PlanResult } from '../src/goals/planner';
+import { focusText, GoalService, isGoalsCommand, isPlanCommand } from '../src/goals/service';
+import { Notifier } from '../src/notify/notifier';
+import { DEFAULT_WEEK, type Pact } from '../src/pact/model';
+import { MemoryStore } from '../src/store/memory';
+import type { OutboundNotification } from '../src/whatsapp/types';
+import { silentLogger } from './helpers';
+
+// Week of Monday 2026-12-14. DEFAULT_WEEK: Mon/Tue/Thu workout, Wed light, Sat challenge, Fri/Sun optional.
+const TEMPLATES = { language: 'en', partnerUpdate: 'partner_update', eveningReminder: 'evening_reminder', weeklySummary: 'weekly_summary' };
+const pst = (date: string, time: string) => new Date(`${date}T${time}:00-08:00`);
+const SAI = '15550000001';
+const RAVI = '15550000002';
+const WEEK = '2026-12-14';
+
+function pact(): Pact & { startsOn: string } {
+  const member = (id: string, name: string, phone: string) => ({
+    id, name, phone, timeZone: 'America/Los_Angeles', morningCard: '06:30', charity: { name: 'Food bank' }, stake: { amount: 5, currency: 'USD' as const },
+  });
+  return {
+    id: 'crew', name: 'Crew', members: [member('sai', 'Sai', SAI), member('ravi', 'Ravi', RAVI)],
+    week: DEFAULT_WEEK, training: { minutes: 15, notes: '' }, startsOn: '2026-11-30', createdAt: 'x', updatedAt: 'x',
+  };
+}
+
+const GOALS: Goal[] = [
+  { id: 'chess-puzzles', title: 'Chess puzzles', kind: 'count', target: 10, unit: 'puzzles' },
+  { id: 'study', title: 'Interview study', kind: 'time', target: 180 },
+  { id: 'parents', title: 'Call parents', kind: 'days', target: 4 },
+  { id: 'sleep', title: 'Good sleep', kind: 'daily', target: 7 },
+  { id: 'project', title: 'Finish the project', kind: 'task', target: 1, due: '2026-12-18' },
+  { id: 'calm', title: 'Keep calm', kind: 'feel', target: 4 },
+  { id: 'workout', title: 'Workout', kind: 'workout', target: 0 },
+];
+
+const log = (goalId: string, date: string, amount: number, messageId = `m-${goalId}-${date}`): GoalLog => ({ goalId, date, amount, at: 'x', messageId });
+
+function goalWeek(extra: Partial<GoalWeek> = {}): GoalWeek {
+  return {
+    id: goalWeekId('crew', 'sai', WEEK), pactId: 'crew', memberId: 'sai', weekStart: WEEK, goals: GOALS,
+    days: { '2026-12-14': [{ goalId: 'chess-puzzles', amount: 2 }, { goalId: 'parents' }], '2026-12-16': [{ goalId: 'study', amount: 60, note: 'evening' }, { goalId: 'chess-puzzles', amount: 2 }] },
+    log: [], createdAt: 'x', updatedAt: 'x', ...extra,
+  };
+}
+
+function fakePlanner(plans: PlanResult[] = [], intakes: IntakeResult[] = []) {
+  return {
+    configured: true,
+    plan: vi.fn<GoalPlanner['plan']>(async () => plans.shift()!),
+    intake: vi.fn<GoalPlanner['intake']>(async () => intakes.shift()!),
+  };
+}
+
+async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boolean } = {}) {
+  const store = new MemoryStore(() => at);
+  await store.createPact(pact());
+  const sent: OutboundNotification[] = [];
+  const enqueue = async (id: string, n: OutboundNotification) => {
+    if (!(await store.addWork('outbox', id, n))) return false;
+    sent.push({ ...n, requestId: id } as OutboundNotification);
+    return true;
+  };
+  const notifier = new Notifier(store, enqueue, TEMPLATES, () => at);
+  const coach = { configured: true, answer: vi.fn<Coach['answer']>(async () => 'coach says hi') };
+  const goals = new GoalService(store, planner, enqueue, async () => opts.inWindow ?? true, silentLogger, () => at);
+  const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals);
+  const say = async (text: string, id: string, from = SAI) => {
+    await conversation.handle({ messageId: id, from, type: 'text', text });
+    return sent.find((s) => s.requestId === `reply:${id}`)?.text;
+  };
+  return { store, sent, coach, goals, planner, conversation, say };
+}
+
+describe('goal progress', () => {
+  it('measures each kind of goal its own way', () => {
+    const l = [
+      log('chess-puzzles', '2026-12-14', 4), log('chess-puzzles', '2026-12-15', 3),
+      log('study', '2026-12-14', 90),
+      log('parents', '2026-12-14', 1), log('parents', '2026-12-14', 1, 'again'), log('parents', '2026-12-16', 1),
+      log('sleep', '2026-12-14', 1), log('sleep', '2026-12-15', 0),
+      log('project', '2026-12-16', 1),
+      log('calm', '2026-12-14', 3), log('calm', '2026-12-15', 5),
+    ];
+    const p = (id: string, w?: { done: number; required: number }) => progressOf(GOALS.find((g) => g.id === id)!, l, w);
+    expect(p('chess-puzzles')).toMatchObject({ done: 7, target: 10, hit: false, label: '7/10 puzzles' });
+    expect(p('study')).toMatchObject({ done: 90, hit: false, label: '1.5 h/3 h', ratio: 0.5 });
+    expect(p('parents')).toMatchObject({ done: 2, label: '2/4 days' }); // two calls on one day count once
+    expect(p('sleep')).toMatchObject({ done: 1, label: '1/7 days' }); // "didn't sleep well" isn't a day
+    expect(p('project')).toMatchObject({ done: 1, hit: true, label: 'done' });
+    expect(p('calm')).toMatchObject({ done: 4, hit: true, label: 'avg 4 (aim 4)' });
+    expect(p('workout', { done: 3, required: 3 })).toMatchObject({ hit: true, label: '3/3 workouts' });
+  });
+
+  it('tidies what the planner or a page gives', () => {
+    const goals = tidyGoals([
+      { title: 'Chess puzzles', kind: 'count', target: 10, unit: 'puzzles' },
+      { title: 'Chess puzzles', kind: 'count', target: 5 },
+      { id: 'p', title: 'Project', kind: 'task', target: 3, due: '2026-12-18', unit: 'x' },
+      { title: 'Calm', kind: 'feel', target: 9 },
+      { title: '', kind: 'daily', target: 7 },
+    ]);
+    expect(goals.map((g) => g.id)).toEqual(['chess-puzzles', 'chess-puzzles-2', 'p', 'calm']);
+    expect(goals[2]).toEqual({ id: 'p', title: 'Project', kind: 'task', target: 1, due: '2026-12-18' });
+    expect(goals[3]!.target).toBe(5);
+    const days = tidyDays({ '2026-12-14': [{ goalId: 'p' }, { goalId: 'nope' }], '2026-12-25': [{ goalId: 'p' }] }, goals, WEEK);
+    expect(days).toEqual({ '2026-12-14': [{ goalId: 'p' }] });
+  });
+
+  it('knows the commands', () => {
+    for (const t of ['plan my week', 'Plan', 'plan the week', 'set goals', "let's plan"]) expect(isPlanCommand(t)).toBe(true);
+    for (const t of ['goals', 'My goals?', 'todo']) expect(isGoalsCommand(t)).toBe(true);
+    for (const t of ['plan a trip to Goa', 'what are my goals for next year']) {
+      expect(isPlanCommand(t)).toBe(false);
+      expect(isGoalsCommand(t)).toBe(false);
+    }
+    expect(HELP).toContain('"plan my week"');
+  });
+});
+
+describe('planning a week in the chat', () => {
+  it('asks, proposes, and saves on "ok", from today on', async () => {
+    const planner = fakePlanner([
+      { status: 'ask', questions: '1. Which days are swimming and tennis?' },
+      { status: 'ready', goals: GOALS.slice(0, 3), days: { '2026-12-15': [{ goalId: 'chess-puzzles', amount: 3 }], '2026-12-16': [{ goalId: 'parents' }] }, summary: 'Tue: 3 puzzles\nWed: call parents' },
+    ]);
+    // Tuesday morning: plans the rest of this week.
+    const { say, store } = await setup(pst('2026-12-15', '07:00'), planner);
+    expect(await say('plan my week', 'a')).toContain('plan your week of Dec 14');
+    expect(await say('10 chess puzzles, study 3h, call parents every other day', 'b')).toBe('1. Which days are swimming and tennis?');
+    expect(await say('Sat and Sun', 'c')).toContain('Reply *ok* to start');
+
+    const call = planner.plan.mock.calls[1]![0];
+    expect(call.weekStart).toBe(WEEK);
+    expect(call.from).toBe('2026-12-15');
+    expect(call.turns.map((t) => t.role)).toEqual(['user', 'assistant', 'user']);
+    expect(call.workouts).toContain('Tuesday 2026-12-15: workout day');
+
+    expect(await say('ok', 'd')).toContain('Your week is set: 3 goals');
+    const week = await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK));
+    expect(week!.goals.map((g) => g.id)).toEqual(['chess-puzzles', 'study', 'parents']);
+    expect(week!.days).toEqual({ '2026-12-15': [{ goalId: 'chess-puzzles', amount: 3 }], '2026-12-16': [{ goalId: 'parents' }] });
+    expect((await store.getContact(SAI))!.planning).toBeUndefined();
+  });
+
+  it('plans next week on a Sunday, and "cancel" stops', async () => {
+    const { say, store } = await setup(pst('2026-12-20', '18:30'));
+    expect(await say('plan', 'a')).toContain('week of Dec 21');
+    expect((await store.getContact(SAI))!.planning!.weekStart).toBe('2026-12-21');
+    expect(await say('cancel', 'b')).toContain('stopped planning');
+    expect((await store.getContact(SAI))!.planning).toBeUndefined();
+  });
+
+  it('keeps check-ins working while planning', async () => {
+    const { say, planner } = await setup(pst('2026-12-15', '07:00'));
+    await say('plan my week', 'a');
+    expect(await say('done', 'b')).toContain('Tuesday');
+    expect(planner.plan).not.toHaveBeenCalled();
+  });
+});
+
+describe('logging goals by text', () => {
+  it('logs what they did, once per message, only for known goals and days so far', async () => {
+    const planner = fakePlanner([], [
+      {
+        handled: true,
+        logs: [
+          { goalId: 'chess-puzzles', date: '2026-12-16', amount: 4 },
+          { goalId: 'parents', date: '2026-12-16', amount: 1 },
+          { goalId: 'nope', date: '2026-12-16', amount: 1 },
+          { goalId: 'study', date: '2026-12-18', amount: 60 }, // the future
+        ],
+        reply: 'Logged 4 puzzles and the call. Puzzles 4/10',
+      },
+    ]);
+    const { say, store, coach } = await setup(pst('2026-12-16', '20:00'), planner);
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('did 4 puzzles and called mom', 'm1')).toBe('Logged 4 puzzles and the call. Puzzles 4/10');
+    const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!;
+    expect(week.log.map((l) => [l.goalId, l.amount, l.messageId])).toEqual([['chess-puzzles', 4, 'm1'], ['parents', 1, 'm1']]);
+    expect(coach.answer).not.toHaveBeenCalled();
+
+    // The same message again (a webhook retry): nothing is logged twice, and the planner isn't asked.
+    const again = new GoalService(store, planner, async () => true, async () => true, silentLogger, () => pst('2026-12-16', '20:01'));
+    expect(await again.handle(pact(), pact().members[0]!, 'did 4 puzzles and called mom', 'm1')).toContain('logged already');
+    expect(planner.intake).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a change to the days still ahead and keeps the past', async () => {
+    const planner = fakePlanner([], [
+      {
+        handled: true,
+        logs: [],
+        change: {
+          goals: [...GOALS.filter((g) => g.id !== 'parents'), { id: 'slides', title: 'Send slides', kind: 'task', target: 1, due: '2026-12-18' }],
+          add: [{ date: '2026-12-14', goalId: 'slides' }, { date: '2026-12-17', goalId: 'slides', note: 'morning' }, { date: '2026-12-16', goalId: 'chess-puzzles', amount: 5 }],
+          remove: [{ date: '2026-12-16', goalId: 'study' }],
+        },
+        reply: 'Added: send slides by Fri, on Thursday.',
+      },
+    ]);
+    const { say, store } = await setup(pst('2026-12-16', '09:00'), planner);
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('add task: send slides by Fri', 'm2')).toContain('Added');
+    const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!;
+    expect(week.goals.at(-1)!.id).toBe('slides');
+    // Monday is past: the add there is ignored, but the dropped goal (parents) goes from every day.
+    expect(week.days['2026-12-14']).toEqual([{ goalId: 'chess-puzzles', amount: 2 }]);
+    // Today: study removed, puzzles replaced with the new amount.
+    expect(week.days['2026-12-16']).toEqual([{ goalId: 'chess-puzzles', amount: 5 }]);
+    expect(week.days['2026-12-17']).toEqual([{ goalId: 'slides', note: 'morning' }]);
+  });
+
+  it('can start a week with "add …" when there are no goals yet', async () => {
+    const planner = fakePlanner([], [{ handled: true, logs: [], change: { goals: [{ id: 'dentist', title: 'Dentist', kind: 'task', target: 1 }], add: [{ date: '2026-12-17', goalId: 'dentist', note: '15:00' }], remove: [] }, reply: 'Added the dentist on Thu at 15:00.' }]);
+    const { say, store } = await setup(pst('2026-12-16', '09:00'), planner);
+    expect(await say('add: dentist Thu 3pm', 'm3')).toContain('dentist');
+    expect((await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!.goals).toHaveLength(1);
+  });
+
+  it('leaves everything else to the coach', async () => {
+    const planner = fakePlanner([], [{ handled: false, logs: [], reply: '' }]);
+    const { say, store, coach } = await setup(pst('2026-12-16', '09:00'), planner);
+    expect(await say('how did Ravi do this week?', 'q1')).toBe('coach says hi'); // no goals: not even asked
+    expect(planner.intake).not.toHaveBeenCalled();
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('how did Ravi do this week?', 'q2')).toBe('coach says hi');
+    expect(planner.intake).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps goals private: the coach sees only the asker\'s own', async () => {
+    const { say, store, coach } = await setup(pst('2026-12-16', '09:00'), fakePlanner([], [{ handled: false, logs: [], reply: '' }, { handled: false, logs: [], reply: '' }]));
+    await store.saveGoalWeek(goalWeek({ log: [log('chess-puzzles', '2026-12-14', 4)] }));
+    await say('how is my week?', 'q1');
+    expect(coach.answer.mock.calls[0]![0].facts).toContain('Chess puzzles (count): 4/10 puzzles');
+    await say('how is my week?', 'q2', RAVI);
+    expect(coach.answer.mock.calls[1]![0].facts).not.toContain('Chess puzzles');
+  });
+
+  it('answers "goals" with where they stand and today\'s plan', async () => {
+    const { say, store } = await setup(pst('2026-12-16', '09:00'));
+    expect(await say('goals', 'g0')).toContain('no goals for this week');
+    await store.saveGoalWeek(goalWeek({ log: [log('project', '2026-12-15', 1)] }));
+    const text = (await say('goals', 'g1'))!;
+    expect(text).toContain('✅ Finish the project: done');
+    expect(text).toContain('▫️ Chess puzzles: 0/10 puzzles');
+    expect(text).toContain('- Interview study: 1 h (evening)');
+  });
+});
+
+describe('the morning focus', () => {
+  it('goes out once from the card time, inside the 24-hour window', async () => {
+    const early = await setup(pst('2026-12-16', '06:00'));
+    await early.store.saveGoalWeek(goalWeek());
+    expect(await early.goals.sendFocus()).toEqual({ queued: 0, outsideWindow: 0 });
+
+    const { store, goals, sent } = await setup(pst('2026-12-16', '07:00'));
+    await store.saveGoalWeek(goalWeek());
+    expect(await goals.sendFocus()).toEqual({ queued: 1, outsideWindow: 0 });
+    expect(await goals.sendFocus()).toEqual({ queued: 0, outsideWindow: 0 });
+    expect(sent[0]!.requestId).toBe('focus:crew:sai:2026-12-16');
+    expect(sent[0]!.text).toContain('- Interview study: 1 h (evening)');
+
+    const outside = await setup(pst('2026-12-16', '07:00'), fakePlanner(), { inWindow: false });
+    await outside.store.saveGoalWeek(goalWeek());
+    expect(await outside.goals.sendFocus()).toEqual({ queued: 0, outsideWindow: 1 });
+  });
+
+  it('lists today, what is behind, and what to report tonight', () => {
+    const w = goalWeek();
+    const text = focusText(w, '2026-12-14', GOALS.map((g) => progressOf(g, [])));
+    expect(text).toContain('- Chess puzzles: 2');
+    expect(text).toContain('- Call parents');
+    expect(text).toContain('This week: Chess puzzles 0/10 puzzles');
+    expect(text).toContain('Tonight, tell me: good sleep, keep calm.');
+    expect(focusText(w, '2026-12-19', [])).toContain('Nothing planned today');
+  });
+});
+
+describe('goals on the track record', () => {
+  it('shows this week and earlier weeks, only on the member\'s own page', async () => {
+    const at = pst('2026-12-16', '09:00');
+    const { store, goals } = await setup(at);
+    await store.saveGoalWeek(goalWeek({ log: [log('project', '2026-12-15', 1)] }));
+    await store.saveGoalWeek({ ...goalWeek(), id: goalWeekId('crew', 'sai', '2026-12-07'), weekStart: '2026-12-07', goals: GOALS.slice(4, 5), days: {}, log: [log('project', '2026-12-08', 1)] });
+    const p = pact();
+    const record = await goals.record(p, p.members[0]!);
+    expect(record!.past).toEqual([{ weekStart: '2026-12-07', hit: 1, total: 1 }]);
+    const html = renderRecord(p, pactRecords(p, [], at), 'sai', record).html;
+    expect(html).toContain('Your goals');
+    expect(html).toContain('✓ Finish the project');
+    expect(html).toContain('<td>1 of 1</td>');
+    expect(await goals.record(p, p.members[1]!)).toBeUndefined();
+    expect(renderRecord(p, pactRecords(p, [], at), 'ravi').html).not.toContain('Your goals');
+  });
+});
+
+describe('the AI goal planner', () => {
+  const ok = (parsed: unknown) => ({ status: 'completed', output: [], output_parsed: parsed });
+  const fake = (parsed: unknown) => {
+    const parse = vi.fn(async (_params: unknown) => ok(parsed));
+    return { client: { responses: { parse } } as never, parse };
+  };
+  const g = (id: string, kind: string, target: number, unit = '', due = '') => ({ id, title: id, kind, target, unit, due });
+
+  it('turns a proposal into goals and days for the dates asked', async () => {
+    const { client, parse } = fake({
+      status: 'ready', questions: '',
+      goals: [g('chess-puzzles', 'count', 10, 'puzzles'), g('project', 'task', 1, 'x', '2026-12-18')],
+      days: [{ date: '2026-12-15', items: [{ goalId: 'chess-puzzles', amount: 3, note: '' }, { goalId: 'ghost', amount: 1, note: '' }] }],
+      summary: ' Tue: 3 puzzles ',
+    });
+    const r = await new GptGoalPlanner(client, 'gpt-5.5').plan({ name: 'Sai', now: 'Tuesday', weekStart: WEEK, from: '2026-12-15', workouts: '', lastWeek: '', turns: [{ role: 'user', text: '10 puzzles', at: 'x' }] });
+    expect(r).toEqual({
+      status: 'ready',
+      goals: [{ id: 'chess-puzzles', title: 'chess-puzzles', kind: 'count', target: 10, unit: 'puzzles' }, { id: 'project', title: 'project', kind: 'task', target: 1, due: '2026-12-18' }],
+      days: { '2026-12-15': [{ goalId: 'chess-puzzles', amount: 3 }] },
+      summary: 'Tue: 3 puzzles',
+    });
+    const params = parse.mock.calls[0]![0] as unknown as { model: string; input: { role: string; content: string }[] };
+    expect(params.model).toBe('gpt-5.5');
+    expect(params.input[0]!.content).toContain('Plan these dates: 2026-12-15, 2026-12-16');
+    expect(params.input.at(-1)).toEqual({ role: 'user', content: '10 puzzles' });
+  });
+
+  it('passes questions through, and reads progress messages', async () => {
+    const asked = await new GptGoalPlanner(fake({ status: 'ask', questions: ' 1. Which days? ', goals: [], days: [], summary: '' }).client, 'm')
+      .plan({ name: 'Sai', now: '', weekStart: WEEK, from: WEEK, workouts: '', lastWeek: '', turns: [] });
+    expect(asked).toEqual({ status: 'ask', questions: '1. Which days?' });
+
+    const { client } = fake({ handled: true, logs: [{ goalId: 'study', date: '2026-12-16', amount: 90, note: '' }], changed: false, goals: [], add: [], remove: [], reply: 'Logged 1.5 h.' });
+    const r = await new GptGoalPlanner(client, 'm').intake({ name: 'Sai', now: '', today: '2026-12-16', weekStart: WEEK, goals: '', plan: '', current: { goals: GOALS, days: {} }, message: 'studied 1.5h', history: [] });
+    expect(r).toEqual({ handled: true, logs: [{ goalId: 'study', date: '2026-12-16', amount: 90 }], reply: 'Logged 1.5 h.' });
+  });
+});

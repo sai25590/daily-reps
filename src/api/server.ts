@@ -17,6 +17,7 @@ import { registerPlanRoutes } from './plans';
 import { registerWebhookRoutes } from './webhook';
 import { registerRecordPageRoutes } from './record-page';
 import { registerWorkoutPageRoutes } from './workout-page';
+import type { GoalService } from '../goals/service';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -31,6 +32,8 @@ export interface ApiDeps {
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
+  /** Weekly goals (src/goals): the morning focus on each tick and the Goals section of the track record. */
+  goals?: Pick<GoalService, 'sendFocus' | 'record'>;
   /** The exercise library, for the workout page's animations and the setup page's exercise suggestions. Default: empty. */
   catalog?: Catalog;
   logger: Logger;
@@ -63,6 +66,6 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
   registerWorkoutPageRoutes(app, { links: new WorkoutLinks(deps.config.API_KEY), catalog: deps.catalog ?? Catalog.empty, store: deps.store });
-  registerRecordPageRoutes(app, { links: new RecordLinks(deps.config.API_KEY), store: deps.store });
+  registerRecordPageRoutes(app, { links: new RecordLinks(deps.config.API_KEY), store: deps.store, ...(deps.goals ? { goals: deps.goals } : {}) });
   return app;
 }

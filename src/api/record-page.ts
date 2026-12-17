@@ -2,13 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { RECORD_LINK_DAYS, type RecordLinks } from '../card/link';
 import { allCheckIns, pactRecords, type DayState, type MemberRecord, type RecordWeek } from '../checkin/record';
 import { formatScore, sameKind, type Score } from '../checkin/score';
-import type { Pact } from '../pact/model';
+import type { GoalRecord } from '../goals/service';
+import type { Member, Pact } from '../pact/model';
 import { addDays } from '../plan/model';
 import type { Store } from '../store/types';
 
 export interface RecordPageDeps {
   links: RecordLinks;
   store: Pick<Store, 'getPact' | 'listCheckIns'>;
+  /** The member's own weekly goals (src/goals). Unset: the page has no Goals section. */
+  goals?: { record(pact: Pact, member: Member): Promise<GoalRecord | undefined> };
   now?: () => Date;
 }
 
@@ -88,6 +91,8 @@ const STYLE = `
   .meter { height: 8px; border-radius: 4px; background: var(--rest); margin: 6px 0; overflow: hidden; }
   .meter i { display: block; height: 100%; border-radius: 4px; background: var(--other); }
   .people li.me .meter i { background: var(--series); }
+  .goals .meter i { background: var(--series); }
+  .goals li.hit .meter i { background: var(--good); }
   .strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; margin-top: 6px; }
   .strip .d { border-radius: 4px; font-size: 0; max-height: 18px; }
 
@@ -213,6 +218,28 @@ function scoresSection(records: MemberRecord[], meId: string): string {
 <p class="muted" style="margin-bottom:0">★ a personal best. For time, a hold (plank, wall sit) counts the longest as best, anything else the fastest.</p></section>`;
 }
 
+/** The member's own goals: private, so only on their page and never their partners'. */
+function goalsSection(g: GoalRecord | undefined): string {
+  if (!g) return '';
+  const items = g.progress
+    .map(
+      (p) => `<li${p.hit ? ' class="hit"' : ''}>
+<div class="row"><span class="who">${p.hit ? '✓ ' : ''}${esc(p.goal.title)}</span><span class="fig">${esc(p.label)}</span></div>
+<div class="meter" role="img" aria-label="${esc(`${p.goal.title}: ${p.label}${p.hit ? ', hit' : ''}`)}"><i style="width:${Math.round(p.ratio * 100)}%"></i></div>
+</li>`,
+    )
+    .join('\n');
+  const now = g.progress.length
+    ? `<ul class="people goals">${items}</ul>`
+    : '<p class="muted">No goals for this week yet. Text "plan my week" to set them.</p>';
+  const past = g.past.length
+    ? `<h3 class="sub">Earlier weeks</h3><table><thead><tr><th>Week of</th><th>Goals hit</th><th>Rate</th></tr></thead><tbody>${g.past
+        .map((w) => `<tr><td>${esc(shortDate(w.weekStart))}</td><td>${w.hit} of ${w.total}</td><td>${pct(w.total ? w.hit / w.total : undefined)}</td></tr>`)
+        .join('')}</tbody></table>`
+    : '';
+  return `<section><h2>Your goals</h2><p class="muted" style="margin-top:-6px">Week of ${esc(shortDate(g.weekStart))}. Only you see these. Text "goals" for where you stand.</p>${now}${past}</section>`;
+}
+
 function people(records: MemberRecord[], meId: string): string {
   const items = records
     .map((r) => {
@@ -231,7 +258,7 @@ function people(records: MemberRecord[], meId: string): string {
   return `<ul class="people">${items}</ul>`;
 }
 
-export function renderRecord(pact: Pact & { startsOn: string }, records: MemberRecord[], meId: string) {
+export function renderRecord(pact: Pact & { startsOn: string }, records: MemberRecord[], meId: string, goals?: GoalRecord) {
   const me = records.find((r) => r.member.id === meId)!;
   const tiles = [
     { k: 'Current streak', v: String(me.streak), s: `Best: ${plural(me.bestStreak, 'day')}` },
@@ -248,6 +275,7 @@ export function renderRecord(pact: Pact & { startsOn: string }, records: MemberR
 <h1>${esc(me.member.name)}'s track record</h1>
 ${notYet ? `<p>The pact starts on ${esc(longDate(pact.startsOn))}. Your record fills in from then.</p>` : ''}
 <div class="tiles">${tiles}</div>
+${goalsSection(goals)}
 <section><h2>Every day</h2>${calendar(me)}</section>
 <section><h2>Week by week</h2><p class="muted" style="margin-top:-6px">Required days done. Excused and swapped days don't count either way.</p>${weeklyBars(me.weeks)}${weekTable(me)}</section>
 ${scoresSection(records, meId)}
@@ -307,6 +335,10 @@ export function registerRecordPageRoutes(app: FastifyInstance, deps: RecordPageD
     const started = { ...pact, startsOn: pact.startsOn };
     // Up to tomorrow in UTC covers every member's today, whatever their time zone.
     const checkIns = await allCheckIns(deps.store, pact.id, pact.startsOn, addDays(at.toISOString().slice(0, 10), 1));
-    return send(200, renderRecord(started, pactRecords(started, checkIns, at), member.id));
+    const goals = await deps.goals?.record(pact, member).catch((err) => {
+      req.log.error({ err }, 'goals for the track record failed');
+      return undefined;
+    });
+    return send(200, renderRecord(started, pactRecords(started, checkIns, at), member.id, goals));
   });
 }

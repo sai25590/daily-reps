@@ -1,13 +1,14 @@
 import { CosmosClient, type Container } from '@azure/cosmos';
 import type { TokenCredential } from '@azure/identity';
 import type { CheckIn } from '../checkin/model';
+import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
-import type { Box, ChatTurn, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import type { Box, ChatTurn, ContactRecord, MessageRecord, PlanningState, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /**
- * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts`, `plans` and `checkins`,
+ * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts`, `plans`, `checkins` and `goals`,
  * all partitioned on /id. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
@@ -17,6 +18,7 @@ export class CosmosStore implements Store {
   private readonly pacts: Container;
   private readonly plans: Container;
   private readonly checkIns: Container;
+  private readonly goals: Container;
 
   constructor(endpoint: string, database: string, credential: TokenCredential) {
     const db = new CosmosClient({ endpoint, aadCredentials: credential }).database(database);
@@ -26,6 +28,7 @@ export class CosmosStore implements Store {
     this.pacts = db.container('pacts');
     this.plans = db.container('plans');
     this.checkIns = db.container('checkins');
+    this.goals = db.container('goals');
   }
 
   async getPlan(id: string): Promise<StoredWeekPlan | undefined> {
@@ -207,6 +210,43 @@ export class CosmosStore implements Store {
 
   saveChat(phone: string, chat: ChatTurn[]): Promise<void> {
     return mutate<ContactRecord>(this.contacts, phone, { id: phone, optedOut: false }, (c) => ({ ...c, chat }));
+  }
+
+  savePlanning(phone: string, planning: PlanningState | undefined): Promise<void> {
+    return mutate<ContactRecord>(this.contacts, phone, { id: phone, optedOut: false }, ({ planning: _drop, ...c }) => ({ ...c, ...(planning ? { planning } : {}) }));
+  }
+
+  async getGoalWeek(id: string): Promise<StoredGoalWeek | undefined> {
+    const { resource } = await this.goals.item(id, id).read<GoalWeek & { _etag: string }>();
+    return resource ? fromCosmos(resource) : undefined;
+  }
+
+  async saveGoalWeek(week: GoalWeek, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const { version: _v, ...doc } = week as GoalWeek & { version?: string };
+    try {
+      if (version === undefined) await this.goals.items.create(doc);
+      else await this.goals.item(doc.id, doc.id).replace(doc, { accessCondition: { type: 'IfMatch', condition: version } });
+      return 'ok';
+    } catch (err) {
+      const code = (err as { code?: number }).code;
+      if (code === 409 || code === 412) return 'conflict';
+      if (code === 404) return 'missing';
+      throw err;
+    }
+  }
+
+  async listGoalWeeks(pactId: string, memberId: string, limit: number): Promise<StoredGoalWeek[]> {
+    const { resources } = await this.goals.items
+      .query<GoalWeek & { _etag: string }>({
+        query: 'SELECT TOP @n * FROM c WHERE c.pactId = @pact AND c.memberId = @member ORDER BY c.weekStart DESC',
+        parameters: [
+          { name: '@n', value: limit },
+          { name: '@pact', value: pactId },
+          { name: '@member', value: memberId },
+        ],
+      })
+      .fetchAll();
+    return resources.map(fromCosmos);
   }
 
   async listOwed(pactId: string): Promise<CheckIn[]> {
