@@ -57,10 +57,10 @@ td{border-bottom:1px solid var(--edge);padding:10px 10px 10px 0;vertical-align:t
 td:first-child{font-weight:700;white-space:nowrap}
 code{font-size:.9em;overflow-wrap:anywhere}
 .ladder{display:grid;gap:10px}
-.rung{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr) auto;gap:6px 20px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--edge)}
+.rung{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 20px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--edge)}
 .rung h3{margin:0;font-size:17px}
 .rung .lim{font-weight:700;font-size:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rung p{margin:0}
+.rung p{margin:0;grid-column:1/-1}
 .life{max-width:640px;width:100%;height:auto;display:block;margin:6px 0 4px;color:var(--ink)}
 .card{background:var(--bg);border:1px solid var(--edge);border-radius:10px;padding:18px 20px}
 .card h3{margin:0 0 8px;font-size:18px}
@@ -78,7 +78,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="top">
 <div>
 <h1>Daily Reps architecture</h1>
-<p class="lede">One Azure Container App does everything. It writes each piece of work to Cosmos DB first (the outbox for what to send, the inbox for what Meta sends), answers straight away, then does the work. A scheduled job wakes it every 15 minutes to retry anything still pending.</p>
+<p class="lede">One Azure Container App does everything. It writes each piece of work to Cosmos DB first (the outbox for what to send, the inbox for what Meta sends), answers straight away, then does the work. A scheduled job wakes it every 15 minutes to retry anything still pending and to run the pact's day: morning cards, reminders, misses, summaries and next week's plan. The map below follows single messages; the pact itself is described under it.</p>
 </div>
 </div>
 <div class="tabs" id="tabs" role="group" aria-label="Scenario"></div>
@@ -111,11 +111,13 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <table class="stack">
 <thead><tr><th>Piece</th><th>Azure resource</th><th>Job</th><th>Code</th></tr></thead>
 <tbody>
-<tr><td>app</td><td>Container App <code>ca-api-*</code> (the name is from when it was only the api), public HTTPS, 1–5 replicas (scales at 50 concurrent requests)</td><td>Checks <code>x-api-key</code> and Meta's signatures, validates requests, saves each piece of work to the outbox or inbox and answers. Then sends to Meta with retries, records statuses and handles STOP / START. Answers Meta's verify handshake.</td><td><code>src/api/</code>, <code>src/work/</code>, <code>src/whatsapp/</code></td></tr>
-<tr><td>Scheduled job</td><td>Container Apps Job <code>job-tick-*</code>, every 15 minutes (UTC)</td><td>Starts a container from the app's image that calls <code>POST /internal/tick</code> with the API key and exits. The app then retries pending work. Billed only for the seconds it runs.</td><td><code>src/tick.ts</code></td></tr>
-<tr><td>Database</td><td>Cosmos DB, serverless: <code>outbox</code>, <code>inbox</code>, <code>messages</code>, <code>contacts</code></td><td><code>outbox</code> / <code>inbox</code>: one item per send or webhook event, pending until done, kept 30 days. <code>messages</code>: one record per sent message (wamid), with its latest status. <code>contacts</code>: opt-out flag and time of the last message from each number.</td><td><code>src/store/</code></td></tr>
+<tr><td>app</td><td>Container App <code>ca-api-*</code> (the name is from when it was only the api), public HTTPS, 1–5 replicas (scales at 50 concurrent requests)</td><td>Checks <code>x-api-key</code> and Meta's signatures, validates requests, saves each piece of work to the outbox or inbox and answers. Then sends to Meta with retries, records statuses and handles STOP / START. Answers Meta's verify handshake. Also serves the setup page and the two signed pages (<code>/w/…</code> Show me how, <code>/me/…</code> track record), and runs the pact (below).</td><td><code>src/api/</code>, <code>src/work/</code>, <code>src/whatsapp/</code></td></tr>
+<tr><td>Scheduled job</td><td>Container Apps Job <code>job-tick-*</code>, every 15 minutes (UTC)</td><td>Starts a container from the app's image that calls <code>POST /internal/tick</code> with the API key and exits. The app then retries pending work, queues the morning cards, reminders and Sunday summaries that are due, closes yesterday's days, and writes any week plan that's missing. Billed only for the seconds it runs.</td><td><code>src/tick.ts</code></td></tr>
+<tr><td>Database</td><td>Cosmos DB, serverless: <code>outbox</code>, <code>inbox</code>, <code>messages</code>, <code>contacts</code>, <code>pacts</code>, <code>plans</code>, <code>checkins</code></td><td><code>outbox</code> / <code>inbox</code>: one item per send or webhook event, pending until done, kept 30 days. <code>messages</code>: one record per sent message (wamid), with its latest status. <code>contacts</code>: opt-out flag, time of the last message from each number, and the coach's last few chat turns. <code>pacts</code>: members, stakes, the week's day kinds, the training brief. <code>plans</code>: one week of workouts per pact. <code>checkins</code>: one item per member and day (done, steps, swapped, excused or missed, with any IOU and challenge scores).</td><td><code>src/store/</code></td></tr>
+<tr><td>AI models</td><td>Azure OpenAI <code>oai-*</code>: deployments <code>gpt-5.5</code> and <code>gpt-image-2.5-sunburst</code>, keyless</td><td><code>gpt-5.5</code> writes each week's plan (high reasoning effort, structured output) and answers members' questions in the chat from the pact's facts. The image model was used once, on your PC, to make the exercise animations; the app never calls it.</td><td><code>src/plan/planner.ts</code>, <code>src/chat/coach.ts</code></td></tr>
+<tr><td>Exercise clips</td><td>Storage account <code>st*</code>, container <code>exercise-gifs</code></td><td>Two looping clips per library exercise (AI-made animation and real photos), 366 in all, made and uploaded once. Anyone with a clip's exact address can load it, which the Show me how page needs; the container can't be listed. The library itself (<code>data/exercises.json</code>, 183 bodyweight exercises) ships in the image.</td><td><code>src/exercise/</code>, <code>scripts/</code></td></tr>
 <tr><td>Secrets</td><td>Key Vault</td><td>Holds the access token, app secret, verify token and API key. The app and job read them by reference and cache them for up to about 30 minutes.</td><td><code>infra/</code></td></tr>
-<tr><td>Identity</td><td>One user-assigned managed identity</td><td>The app and job use it to pull the image and to reach Key Vault and Cosmos. No connection strings or keys anywhere.</td><td><code>infra/</code></td></tr>
+<tr><td>Identity</td><td>One user-assigned managed identity</td><td>The app and job use it to pull the image and to reach Key Vault, Cosmos and Azure OpenAI. No connection strings or keys anywhere.</td><td><code>infra/</code></td></tr>
 <tr><td>Image</td><td>Container Registry (Basic)</td><td><code>azd</code> builds the image in Azure from the Dockerfile. The app runs <code>dist/main.js</code>; the job runs <code>dist/tick.js</code> from the same image.</td><td><code>Dockerfile</code></td></tr>
 <tr><td>Monitoring</td><td>Log Analytics (30 days) + Application Insights</td><td>Console logs from the app and job, request traces and failures. Phone numbers are masked; secrets are redacted.</td><td><code>src/telemetry.ts</code></td></tr>
 </tbody>
@@ -125,6 +127,33 @@ code{font-size:.9em;overflow-wrap:anywhere}
 </section>
 
 <section class="band">
+<div class="wrap">
+<h2>What the app does for a pact</h2>
+<p>A pact is 2 to 8 people doing the same workout each day, with a stake for each missed required day. Everything below runs in the same app, on the same inbox and outbox, so it gets the same retries and duplicate protection as any other message.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Part</th><th>When</th><th>What happens</th><th>Code</th></tr></thead>
+<tbody>
+<tr><td>Setup page</td><td>When you open <code>/setup</code></td><td>Create and edit pacts, generate or edit each week's plan, send a test card. Locked with the API key.</td><td><code>web/setup.html</code>, <code>src/api/pacts.ts</code>, <code>src/api/plans.ts</code></td></tr>
+<tr><td>Weekly plan</td><td>Tick: this week's at once, next week's from Saturday</td><td>GPT-5.5 writes Monday to Sunday from the training brief, the week number, the last 3 weeks and the challenge scores: a focus per day, rounds and tempo, a 2–3 minute calm-mind practice, and a fixed checkpoint every 4th week. Exercises come from the library where one fits.</td><td><code>src/plan/</code></td></tr>
+<tr><td>Morning card</td><td>Tick, at each member's own time</td><td>Template <code>workout_card_v2</code>: the day's exercises, a <b>Show me how</b> link button and Done / Walked 10k / Swap / Excuse buttons.</td><td><code>src/card/</code></td></tr>
+<tr><td>Show me how</td><td>When a member taps the link</td><td><code>/w/&lt;code&gt;</code>: the day with an animation, real photos and steps per exercise, the notes and the calm-mind practice. The code is signed and works for 14 days.</td><td><code>src/api/workout-page.ts</code></td></tr>
+<tr><td>Check-ins</td><td>A button tap or a typed word</td><td>Done, steps, swap, excuse, and <code>score …</code> for a challenge result. Saved in <code>checkins</code>, answered at once, and the partners are told. A done day can bring a streak milestone; a score can be a personal best.</td><td><code>src/checkin/</code>, <code>src/chat/conversation.ts</code></td></tr>
+<tr><td>Cheers</td><td>A member sends <code>cheer</code></td><td>The partners get a pact update: "Sai cheered you on 👏".</td><td><code>src/chat/conversation.ts</code></td></tr>
+<tr><td>Evening reminder</td><td>Tick, 20:00 member's time</td><td>Only on a required day with nothing logged.</td><td><code>src/routine/</code></td></tr>
+<tr><td>Misses and IOUs</td><td>Tick, 09:00 the next morning</td><td>A required day with nothing logged closes as missed, with an IOU to the partner's charity. <code>paid</code> settles it.</td><td><code>src/routine/</code>, <code>src/checkin/</code></td></tr>
+<tr><td>Sunday summary</td><td>Tick, Sunday 18:00</td><td>Everyone's week, what's unpaid, next week's titles and a link to the track record.</td><td><code>src/routine/</code></td></tr>
+<tr><td>Track record</td><td>A member sends <code>stats</code></td><td><code>/me/&lt;code&gt;</code>: streaks, done rate, a calendar of every day, a bar per week, personal bests and everyone's challenge scores, and each member side by side. Signed per member, works for 30 days.</td><td><code>src/api/record-page.ts</code>, <code>src/checkin/record.ts</code></td></tr>
+<tr><td>Questions</td><td>Any other message</td><td>GPT-5.5 answers from the pact's facts (plans, check-ins, scores, what's owed) and the last few turns.</td><td><code>src/chat/coach.ts</code></td></tr>
+<tr><td>Outside 24 hours</td><td>Any message the app starts</td><td>Inside a member's 24-hour window it's free text; outside it, an approved Utility template (<code>partner_update</code>, <code>evening_reminder</code>, <code>weekly_summary</code>).</td><td><code>src/notify/</code></td></tr>
+<tr><td>Second number</td><td>Optional</td><td>A second number on the same app for a daily to-do list; for now it only replies with a short note. README 1.3.</td><td><code>src/todo/</code></td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt">
 <div class="wrap cols">
 <div>
 <h2>When things go wrong</h2>
@@ -156,9 +185,9 @@ code{font-size:.9em;overflow-wrap:anywhere}
 </div>
 </section>
 
-<section class="band alt">
+<section class="band">
 <div class="wrap">
-<h2>Four checks keep it locked</h2>
+<h2>Five checks keep it locked</h2>
 <div class="scroll">
 <table class="stack">
 <thead><tr><th>Check</th><th>Between</th><th>How</th><th>Setting</th></tr></thead>
@@ -167,20 +196,21 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <tr><td>Access token</td><td>app → Meta</td><td>Sent as a bearer token on every Graph API call. Use a system-user token that doesn't expire.</td><td><code>WHATSAPP_ACCESS_TOKEN</code></td></tr>
 <tr><td>Signature</td><td>Meta → app</td><td>HMAC-SHA256 of the raw body with the app secret, compared in constant time. Forged webhooks get <code>401</code>.</td><td><code>WHATSAPP_APP_SECRET</code></td></tr>
 <tr><td>Verify token</td><td>Meta → app, once</td><td>Proves you own the callback URL when you click Verify and save. Redacted in logs.</td><td><code>WHATSAPP_VERIFY_TOKEN</code></td></tr>
+<tr><td>Signed links</td><td>A member's phone → <code>/w/…</code> and <code>/me/…</code></td><td>The two pages need no key: the code in the address is HMAC-signed with a key derived from the API key (a different one per kind of page), so it can't be guessed or edited to open another day or member. Show me how codes work for 14 days, track-record codes for 30. A wrong or old code gets a "link expired" page.</td><td><code>API_KEY</code> (changing it ends every link)</td></tr>
 </tbody>
 </table>
 </div>
 </div>
 </section>
 
-<section class="band">
+<section class="band alt">
 <div class="wrap cols">
 <div class="card">
 <h3>On your PC: <code>npm run dev</code></h3>
 <ul>
 <li>The same app, with the store in memory (<code>STORE_DRIVER=memory</code>). Nothing survives a restart.</li>
 <li>No scheduled job: call <code>POST /internal/tick</code> yourself to retry pending work.</li>
-<li>Secrets from <code>.env</code>.</li>
+<li>Secrets from <code>.env</code>. The AI planner and coach work too when <code>AZURE_OPENAI_ENDPOINT</code> is set and you're signed in with <code>az login</code>.</li>
 <li>Webhooks reach you through <code>devtunnel</code>.</li>
 </ul>
 </div>
@@ -191,7 +221,8 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <li>Cosmos DB (<code>cosmos</code> driver), reached with the managed identity.</li>
 <li>Secrets from Key Vault.</li>
 <li>Webhooks go to the app's public URL. Meta has one callback URL, so it points at either Azure or your tunnel.</li>
-<li>About $10–20 a month (estimate), mostly the always-on replica and the registry.</li>
+<li>Azure OpenAI and the clip storage, both reached with the managed identity.</li>
+<li>About $10–20 a month (estimate), mostly the always-on replica and the registry, plus a little per token for the planner and the coach and a few cents for the clips.</li>
 </ul>
 </div>
 </div>

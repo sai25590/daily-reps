@@ -7,6 +7,7 @@ caller ──POST /api/notifications──► app ──► Cosmos "outbox" ─�
 Meta   ──POST /webhooks/whatsapp ──► app ──► Cosmos "inbox"  ──► Cosmos DB (status, opt-outs)
 scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending,
                                                       queue the morning cards, reminders, misses and summaries that are due, plan missing weeks
+member's phone ──GET /w/<code>, /me/<code>──► app: the Show me how and track-record pages (signed links, no key)
 ```
 
 - **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`, recording check-ins and answering members' questions.
@@ -14,7 +15,7 @@ scheduled job, every 15 min ──POST /internal/tick──► app: retry anythi
 - **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items, puts the morning cards that are due in the outbox, and writes any week plan that's missing. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
 - Locally, an in-memory store needs no Azure resources.
 
-For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) is the plan for what comes next (the workout pact).
+For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), plus every Azure resource and what the app does for a pact, open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) shows the workout pact: what's built and what's still an idea. [docs/cicd.html](docs/cicd.html) explains the deploy pipeline.
 
 ## 1. Meta setup (one time)
 
@@ -452,6 +453,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `paid` | app | A member sent PAID. `changed: false` when they owed nothing |
 | `evening reminder queued` / `weekly summary queued` | app | The 20:00 reminder or the Sunday summary was put in the outbox. The `tick` line's `result.routine` counts reminders, misses and summaries |
 | `routine failed for a member; the next tick retries` | app | Closing days, a reminder or a summary failed for one member; `err` says why |
+| `score` / `cheer` / `record link sent` | app | A member sent a challenge score, a cheer, or `stats` (2.4) |
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
 | `message from a number in no pact` | app | Someone not in any pact wrote to the number |

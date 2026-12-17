@@ -122,8 +122,8 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps roadmap: the pact</h1>
-<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: an AI planner (GPT-5.5 on Azure OpenAI) writes each week's workouts fresh, and you can edit them on the page. Morning cards, check-ins and questions in the chat are built too. So are reminders, the ledger, Sunday summaries and the 10,000-steps option. What's left (pause, text commands like STATUS, the challenge-day phase) is a proposal for review.</p>
-<nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Features</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
+<p class="lede">Two people, 15 minutes a day, a fixed week. The service sends each of you the day's workout, tells the other when you check in, lets travel and sickness off the hook, and records a $5 / ₹500 IOU to the other person's charity when a day is missed. It never touches money. The system gets simpler on the way: one app instead of api and worker, no Service Bus, and a scheduled job that wakes the app every 15 minutes. That first step is built and described on the architecture page, and so are the pact setup page (<code>/setup</code>) and the weekly plans: an AI planner (GPT-5.5 on Azure OpenAI) writes each week's workouts fresh, and you can edit them on the page. Morning cards, check-ins and questions in the chat are built too. So are reminders, the ledger, Sunday summaries and the 10,000-steps option. <b>Status, Dec 2026:</b> most of this is built and running; the Features section below says what is built and what is still an idea.</p>
+<nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week</a><a href="#phones">On your phones</a><a href="#features">Built and next</a><a href="#ai">AI planner</a><a href="#pieces">What changes</a><a href="#nobus">Inbox and outbox</a><a href="#cost">Cost</a><a href="#decide">Decisions</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
 <div class="tabs" id="tabs" role="group" aria-label="Flow"></div>
@@ -176,37 +176,34 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 
 <section class="band alt" id="features">
 <div class="wrap">
-<h2>Features, in the order they would ship</h2>
-<p>Phase 1 is a complete pact on its own. Decided since: the AI planner writes the weekly plan from Phase 1 instead of a fixed rotation (built), and the models are GPT on Azure OpenAI, not Claude, because Claude on Azure is sold through Marketplace, which the Visual Studio subscription can't buy from. Each later phase adds one AI job on top.</p>
+<h2>Features: what's built and what's next</h2>
+<p>The pact shipped first, then the features that make it stick. Two decisions changed the original plan: the AI planner writes every week from the start instead of a fixed rotation, and the models are GPT on Azure OpenAI, not Claude, because Claude on Azure is sold through Marketplace, which the Visual Studio subscription can't buy from.</p>
 <div class="feat">
-<div class="card first"><h3>Phase 1: the pact</h3><p class="tag">No AI. Ships first.</p><ul>
-<li><b>One app first (built).</b> Merge the api and worker, replace Service Bus with the Cosmos inbox and outbox, add the 15-minute scheduled job. Today's notifications keep working.</li>
-<li><b>Pact setup page (built).</b> Served by the app at <code>/setup</code> and locked with the existing API key. Members, phone numbers, time zones, stake ($5 or ₹500), each member's charity, which weekday is which, and a training brief for the AI planner (minutes per day, equipment, injuries, goals). Pacts are saved in the Cosmos <code>pacts</code> container; saving messages nobody yet.</li>
-<li><b>Weekly plan by the AI planner (built).</b> Each tick fills in any missing week: this week's at once, next week's from Saturday. GPT-5.5 on Azure OpenAI writes it from the training brief and the last 3 weeks, so every week changes. Every field is editable on the page, and Regenerate asks first. Stored in the Cosmos <code>plans</code> container, one item per pact-week. Without the planner, weeks can be written by hand.</li>
-<li><b>Morning card (built).</b> Today's workout with Done, Walked 10k, Swap and Excuse buttons, at a time each person picks, from the pact's start date. One Utility template, <code>workout_card</code>, for every day, laid out with a bold title line and numbered exercises; optional days get a card only if the plan has exercises. A test card can be sent from the setup page. The exercise line uses all the room Meta allows and cuts the notes at a whole sentence.</li>
-<li><b>Check-ins (built).</b> Done, Swap and Excuse from the card's buttons, or typed as a word, recorded per member and day in the Cosmos <code>checkins</code> container and answered at once with the week's progress. Swap moves a required day to the next free optional day of the week, whose card then carries the workout.</li>
-<li><b>Questions in the chat (built).</b> Any other message goes to GPT-5.5 with the pact's plans and check-ins, so "summarize my week" or "how did my partners do?" gets an answer from the real data. HELP lists the commands.</li>
-<li><b>Partner updates.</b> When one checks in, excuses or misses, the others hear within seconds. (built) As text inside the 24-hour window, else the <code>partner_update</code> template.</li>
-<li><b>Evening reminder (built).</b> 8 pm local, only on a required day with no check-in yet, with Done, Walked 10k and Excuse buttons.</li>
-<li><b>10,000 steps (built).</b> Walking 10,000 steps instead of the workout counts as done: send "steps", or tap Walked 10k on the reminder.</li>
-<li><b>Pause.</b> Covers a long trip. (Excused days are built, with check-ins.)</li>
-<li><b>Misses and the ledger (built).</b> A day stays open until 9 am the next morning; then a required day with nothing logged is a miss and an IOU is recorded. PAID settles it. (Partner confirmation isn't built.)</li>
-<li><b>Text commands.</b> STATUS (this week, streak, IOUs), HELP, PAUSE, STOP.</li>
-<li><b>Sunday summary (built)</b> with next week's plan (already written by the AI planner, see above).</li>
-<li><b>Chat memory (built).</b> The coach remembers the last 3 questions and answers from the past 12 hours.</li>
+<div class="card first"><h3>Built: the pact</h3><p class="tag">Running in Azure.</p><ul>
+<li><b>One app.</b> The api and worker merged, Service Bus replaced by the Cosmos inbox and outbox, and a 15-minute scheduled job.</li>
+<li><b>Pact setup page.</b> <code>/setup</code>, locked with the API key: 2 to 8 members, phones, time zones, morning-card times, stakes, charities, the week's day kinds and a training brief for the planner.</li>
+<li><b>Weekly plan by GPT-5.5.</b> This week's at once, next week's from Saturday. Every field is editable, and Regenerate asks first.</li>
+<li><b>Morning card.</b> Template <code>workout_card_v2</code>: the day's numbered exercises, a <b>Show me how</b> link, and Done, Walked 10k, Swap and Excuse buttons, at each member's own time.</li>
+<li><b>Check-ins, swaps, excuses and 10,000 steps</b>, typed or tapped, answered at once with the week's progress.</li>
+<li><b>Partner updates, the evening reminder, misses and IOUs, PAID, and the Sunday summary.</b></li>
+<li><b>Questions in the chat.</b> GPT-5.5 answers from the pact's real data, and remembers the last 3 turns from the past 12 hours.</li>
 </ul></div>
-<div class="card"><h3>Phase 2: challenge day</h3><p class="tag">GPT-5-mini on Azure OpenAI, from credits, a few cents a year.</p><ul>
-<li><b>Free-form results.</b> "plank 1:35, then 22 push-ups, knees after 15" becomes plank 95 s and push-ups 22 (15 full).</li>
-<li><b>Asks when unsure.</b> If the reading isn't clear, it replies with what it understood and a Confirm button.</li>
-<li><b>Personal bests</b> and side-by-side results in the partner update and the Sunday summary.</li>
-<li><b>Trends.</b> Your challenge numbers over time in STATUS.</li>
+<div class="card"><h3>Built since: progress and motivation</h3><p class="tag">GPT-5.5 for the planner and coach; the image model only once, on a PC.</p><ul>
+<li><b>Show me how page.</b> Each exercise with an AI-made animation and real photos side by side, steps and a tip, from a library of 183 bodyweight exercises (free-exercise-db).</li>
+<li><b>A better planner.</b> A weekly arc, rounds and tempo, the week number and the last 3 weeks' reps, so each week builds on the last.</li>
+<li><b>Calm your mind.</b> A 2–3 minute breathing or gratitude practice after each day's workout.</li>
+<li><b>Challenge scores.</b> "score 142", "score plank 1:35": personal bests, the score to beat in the next challenge, and a fixed push-up and plank checkpoint every 4th week.</li>
+<li><b>Track record.</b> Text "stats" for a private page: streaks, done rate, a calendar of every day, a bar per week, scores, and everyone side by side.</li>
+<li><b>Streak milestones and cheers.</b> 7, 14, 30 days and new bests are called out; "cheer Hari" sends a nudge.</li>
 </ul></div>
-<div class="card"><h3>Phase 3: AI coach</h3><p class="tag">GPT-5.5 on Azure OpenAI, from credits.</p><ul>
-<li><b>Weekly plan from your history.</b> Looks at 4 weeks of check-ins, results, swaps and feedback, and mixes things up.</li>
-<li><b>Constraints you set.</b> Your lower back rules out exercises before the AI sees the list; it can't pick what was removed.</li>
+<div class="card"><h3>Next: not built yet</h3><p class="tag">Ideas, roughly in order.</p><ul>
+<li><b>See your record in the Sunday summary.</b> Built, waiting for Meta to approve <code>weekly_summary_v2</code>.</li>
 <li><b>Sunday question.</b> "Last week was: Too easy / About right / Too hard" steers the next plan.</li>
-<li><b>Safe fallback.</b> If the answer fails the checks, last week's plan goes out with fresh swaps.</li>
-<li><b>Later:</b> pacts of 3 or more, a web page for the ledger and history.</li>
+<li><b>Pause.</b> Days off for a long trip, without excusing each day.</li>
+<li><b>Partner confirms PAID.</b> Today PAID settles an IOU on the payer's word.</li>
+<li><b>Constraints per member.</b> Exercises ruled out in code for one member (a bad back), with a safe swap on their card. Today injuries go in the shared training brief.</li>
+<li><b>Free-form results.</b> "plank 1:35, then 22 push-ups" read by a model, with a Confirm button when unsure.</li>
+<li><b>The to-do line.</b> The second number is set up; the daily list from calendar and inbox isn't built.</li>
 </ul></div>
 </div>
 </div>
@@ -214,30 +211,29 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 
 <section class="band" id="ai">
 <div class="wrap">
-<h2>How the AI plans a week without hurting your back</h2>
-<p>The safety rules live in code, not in the prompt. The model only ever chooses from exercises that already passed your filters, and its answer must name them by ID.</p>
+<h2>How the AI plans a week</h2>
+<p>One call to GPT-5.5 per pact and week, at high reasoning effort, with a fixed-shape JSON answer. The model can only point at exercises in the library by id; code then keeps the ids that exist and cleans up the rest. Injuries and equipment come from the training brief in the prompt: they're respected, but not enforced in code (see Next).</p>
 <div class="pipe" id="pipe">
-<div class="pc"><h3>Exercise library</h3><p>About 60 no-equipment exercises, each with minutes, level and tags such as spinal-flexion or jumping.</p></div>
-<div class="pc"><h3>Filter in code</h3><p>Your avoid list removes, for example, sit-ups, crunches, V-ups and Russian twists. Your brother's list is separate.</p></div>
-<div class="pc"><h3>The model picks</h3><p>GPT-5.5 sees the allowed IDs, the week's pattern, 4 weeks of history and your feedback. The reply is fixed-shape JSON.</p></div>
-<div class="pc"><h3>Code checks</h3><p>Each day is about 15 minutes, matches its slot (light day stays light), uses allowed IDs only, and isn't a copy of last week.</p></div>
-<div class="pc"><h3>Saved and sent</h3><p>Stored in Cosmos DB, sent Sunday evening. On failure, last week's plan goes out with swaps.</p></div>
+<div class="pc"><h3>Inputs</h3><p>The training brief, each day's kind, which week of the pact it is, the last 3 weeks with their reps and times, and the challenge scores members texted in.</p></div>
+<div class="pc"><h3>Exercise library</h3><p>183 bodyweight exercises, each with an id, name, kind and main muscle. Each has two clips for the Show me how page.</p></div>
+<div class="pc"><h3>The model writes</h3><p>Per day: a title, minutes, exercises with sets, reps and a cue, notes for the page, and a calm-mind practice.</p></div>
+<div class="pc"><h3>Code tidies</h3><p>Lengths are clipped, unknown ids are dropped or matched by name, and the week must have all seven days.</p></div>
+<div class="pc"><h3>Saved and sent</h3><p>Stored in Cosmos <code>plans</code>, editable on the setup page, sent as each morning's card. If the call fails, the next tick tries again.</p></div>
 </div>
 <div class="cols">
-<div><h3>Your settings (sample)</h3>
-<pre>{
-  "member": "sai",
-  "timeZone": "America/New_York",
-  "morningCard": "06:30",
-  "avoid": ["spinal-flexion", "loaded-rotation", "jumping"],
-  "note": "lower back pain: favour bracing and hip work"
-}</pre></div>
-<div><h3>What it can notice (examples)</h3>
+<div><h3>A training brief (sample)</h3>
+<pre>20 minutes a day.
+We're twin brothers in different cities.
+No equipment, small room.
+Bad lower back: no sit-ups or crunches.
+Goals: core strength, better sleep.</pre></div>
+<div><h3>What it does with it (examples)</h3>
 <ul>
-<li>Your plank time hasn't moved in three weeks, so it adds side-plank and dead-bug progressions.</li>
-<li>You both swapped Thursday twice, so it puts the shortest workout there.</li>
-<li>"Too easy" two weeks running: more sets, less rest, same 15 minutes.</li>
-<li>Squats every workout for a month: rotates in split squats and wall sits.</li>
+<li>Builds an arc: slow strength, legs and balance, core and mobility, recovery, full body, then the challenge.</li>
+<li>Last week's squats were 3 x 12 at 3 s down, so this week they're 3 x 14 or slower.</li>
+<li>Repeats a past challenge and names the score to beat: "Beat: Sai 142, Hari 128".</li>
+<li>Week 4, 8, 12: the same push-up and plank checkpoint, so progress shows on the track record.</li>
+<li>A calming breath after the challenge, a gratitude pause on a recovery day.</li>
 </ul></div>
 </div>
 </div>
@@ -255,7 +251,7 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <tr><td>scheduled job</td><td>None</td><td>New Container Apps Job on a 15-minute cron. It only wakes the app (<code>POST /internal/tick</code> with the API key). The app then finds whose morning, 8 pm, 9 am cutoff or Sunday evening it is, and retries anything pending. Runs for seconds; billed only while it runs.</td></tr>
 <tr><td>Service Bus</td><td>Queues <code>outbound</code>, <code>inbound</code></td><td>Removed. The Cosmos inbox and outbox do its job (next section).</td></tr>
 <tr><td>Cosmos DB</td><td><code>messages</code>, <code>contacts</code></td><td>Adds <code>inbox</code> and <code>outbox</code> (work in progress), <code>pacts</code> (members, stake, charities, pattern), <code>plans</code> (one per pact-week), <code>days</code> (one per person-day: done, excused, missed, result), <code>ledger</code> (IOUs and PAID), <code>exercises</code> (the library).</td></tr>
-<tr><td>AI models</td><td>None</td><td>Azure OpenAI in the same subscription, keyless (managed identity), paid from credits. GPT-5.5 writes the weekly plan (built); GPT-5-mini will read challenge results.</td></tr>
+<tr><td>AI models</td><td>None</td><td>Azure OpenAI in the same subscription, keyless (managed identity), paid from credits. GPT-5.5 writes the weekly plan and answers questions in the chat (built). Challenge scores are typed as "score …" and read by code, so no second model is needed.</td></tr>
 <tr><td>Meta</td><td><code>hello_world</code></td><td>New Utility templates, each approved by Meta: workout card, reminder, partner update, missed day, weekly plan.</td></tr>
 </tbody>
 </table>
@@ -300,8 +296,8 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <tr><td>Azure (one always-on app at 0.5 vCPU / 1 GiB, Cosmos, registry, Key Vault, logs)</td><td class="n">$10–20</td></tr>
 <tr><td>Clock job (seconds of run time, 96 times a day)</td><td class="n">under $1</td></tr>
 <tr><td>Meta templates (about 120 business-initiated messages)</td><td class="n">under $1</td></tr>
-<tr><td>GPT-5.5 weekly plan (Azure OpenAI, per token, from credits)</td><td class="n">small</td></tr>
-<tr><td>GPT-5-mini challenge parsing</td><td class="n">cents</td></tr>
+<tr><td>GPT-5.5 weekly plan and chat answers (Azure OpenAI, per token, from credits)</td><td class="n">small</td></tr>
+<tr><td>Exercise clips (storage, about 30 MB)</td><td class="n">cents</td></tr>
 <tr><td>Total</td><td class="n"><b>about $12–23</b></td></tr>
 </tbody>
 </table>
@@ -318,22 +314,22 @@ pre{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:
 <section class="band" id="decide">
 <div class="wrap">
 <h2>Decisions for you to review</h2>
-<p>The first two are decided. The rest have a proposed default, so phase 1 can start once you agree or change them.</p>
+<p>All of these are settled now. The first column was the question; the second says what was decided and, where it's built, how it works.</p>
 <div class="scroll">
 <table class="stack">
 <thead><tr><th>Question</th><th>Proposed default</th><th>Why</th></tr></thead>
 <tbody>
 <tr><td>How is a pact set up?</td><td><b>Decided:</b> a setup page served by the app, locked with the existing <code>API_KEY</code>. You fill it in for both of you. Built: <code>/setup</code>.</td><td>Almost no extra work, and strangers can't add numbers. A sign-in link sent through chat can come later if your brother should edit his own settings.</td></tr>
 <tr><td>Keep Service Bus?</td><td><b>Decided:</b> no. One app, the Cosmos inbox and outbox, and a 15-minute scheduled job. Built first, before the pact logic: done.</td><td>Two people don't need a message broker. Saves Service Bus (about $10 a month) and one always-on app.</td></tr>
-<tr><td>When does a day close?</td><td>Local midnight; Done still counts until 9 am next morning.</td><td>A late-night workout reported in the morning shouldn't cost $5.</td></tr>
-<tr><td>Limit on excused days?</td><td>No limit. Each excuse is shown to the partner and counted in the Sunday summary.</td><td>Honour system: visible beats policed.</td></tr>
-<tr><td>Where can a swap go?</td><td>To an optional day later in the same week, before today closes.</td><td>Keeps the week at five sessions.</td></tr>
-<tr><td>Does an optional workout cancel a miss?</td><td>No: a bonus, shown in the summary.</td><td>Otherwise the fixed days stop meaning anything.</td></tr>
-<tr><td>Same plan or one each?</td><td>Same plan, with per-person swaps for constraints.</td><td>Comparing notes is half the fun.</td></tr>
-<tr><td>Who gets the money?</td><td>Each member names one charity; your misses go to your partner's.</td><td>Matches how you play now.</td></tr>
-<tr><td>With three or more people?</td><td>Open: split across the others, or one group charity per month.</td><td>Not needed for two; data model allows either.</td></tr>
-<tr><td>Settling an IOU</td><td>The payer replies PAID; the partner taps Confirm.</td><td>No money or payment details ever pass through the service.</td></tr>
-<tr><td>Which AI models?</td><td><b>Decided:</b> GPT-5.5 and GPT-5-mini on Azure OpenAI, in the Visual Studio subscription.</td><td>Everything stays in one subscription and is paid from credits, with no keys. Claude on Azure is sold through Marketplace, which that subscription type can't buy from.</td></tr>
+<tr><td>When does a day close?</td><td><b>Built:</b> a day stays open until 9 am the next morning (the member's time), then a required day with nothing logged is a miss.</td><td>A late-night workout reported in the morning shouldn't cost $5.</td></tr>
+<tr><td>Limit on excused days?</td><td><b>Built:</b> no limit. Each excuse is shown to the partners and counted in the Sunday summary.</td><td>Honour system: visible beats policed.</td></tr>
+<tr><td>Where can a swap go?</td><td><b>Built:</b> to the next free optional day later in the same week, which then becomes required.</td><td>Keeps the week at five sessions.</td></tr>
+<tr><td>Does an optional workout cancel a miss?</td><td><b>Built:</b> no, it's a bonus, shown in the summary and on the track record.</td><td>Otherwise the fixed days stop meaning anything.</td></tr>
+<tr><td>Same plan or one each?</td><td><b>Built:</b> the same plan for everyone. Per-person swaps for constraints aren't built (see Next).</td><td>Comparing notes is half the fun.</td></tr>
+<tr><td>Who gets the money?</td><td><b>Built:</b> each member names one charity; your misses go to your partner's.</td><td>Matches how you play now.</td></tr>
+<tr><td>With three or more people?</td><td><b>Built:</b> pacts of 2 to 8. Members pair up in a ring: each one's misses go to the charity picked by the member before them in the list.</td><td>Simple, and the same rule as with two.</td></tr>
+<tr><td>Settling an IOU</td><td><b>Built:</b> the payer sends PAID. The partner's Confirm isn't built (see Next).</td><td>No money or payment details ever pass through the service.</td></tr>
+<tr><td>Which AI models?</td><td><b>Decided:</b> GPT-5.5 on Azure OpenAI, in the Visual Studio subscription, for the planner and the coach (GPT-5-mini wasn't needed). An image model made the exercise animations once.</td><td>Everything stays in one subscription and is paid from credits, with no keys. Claude on Azure is sold through Marketplace, which that subscription type can't buy from.</td></tr>
 </tbody>
 </table>
 </div>
@@ -352,24 +348,24 @@ you:{c:0,r:0,t:'You',s:'phone · US',ph:1},
 bro:{c:0,r:2,t:'Brother',s:'phone · India',ph:1},
 meta:{c:1,span:[0,2],t:'Meta',s:'Cloud API'},
 app:{c:2,span:[0,2],t:'app',s:'webhooks · pact rules'},
-claude:{c:3,r:0,t:'Azure OpenAI',s:'GPT-5.5 · GPT-5-mini',dash:1},
+claude:{c:3,r:0,t:'Azure OpenAI',s:'GPT-5.5',dash:1},
 cosmos:{c:3,r:1,t:'Cosmos DB',s:'inbox, outbox, pacts'},
 kv:{c:3,r:2,t:'Key Vault',s:'tokens, keys'},
 sched:{c:4,r:0,t:'scheduled job',s:'every 15 min'}};
 const IN=new Set(['you>meta','bro>meta','meta>app']);
 const S=[
-{n:'Sunday plan',steps:[
-['sched>app','Sunday 5 pm, each local time','Every 15 minutes the scheduled job wakes the app. This time the app sees it is Sunday evening for someone.'],
-['app>cosmos','Reads the history','Four weeks of plans, check-ins, challenge results, Sunday feedback, and each person\'s avoid list. A plan already saved for plan:2026-W50 means the work was done, so a repeat tick stops here.'],
-['app>claude','GPT-5.5 writes the week','GPT-5.5 gets only the exercises left after the filters and must answer in a fixed JSON shape using their IDs.'],
-['app>cosmos','Checked, saved, put in the outbox','Code checks minutes, slots and IDs before saving. A failed check uses last week\'s plan with swaps instead. One outbox entry per person, ids like plan:2026-W50:sai.'],
-['app>meta','Sent to Meta','The weekly_plan template: the week at a glance. Each outbox entry is marked sent; a failed one waits for the next tick.'],
-['meta>you','You get the week','With your back-safe swaps already in place.'],
-['meta>bro','Your brother gets his','Same workouts, his own swaps if he sets constraints.']]},
+{n:'Weekly plan',steps:[
+['sched>app','Saturday, any tick','From Saturday (two days before the week starts, in the first member\'s time zone) the tick sees that next week has no plan yet.'],
+['app>cosmos','Reads the history','The training brief, each day\'s kind, the last 3 weeks with their reps and times, and every challenge score texted in. A plan already saved for that week means the work is done, so a repeat tick stops here.'],
+['app>claude','GPT-5.5 writes the week','At high reasoning effort, in a fixed JSON shape: per day a title, minutes, exercises (library ids where one fits), notes for the Show me how page and a calm-mind practice.'],
+['app>cosmos','Tidied and saved','Code clips lengths and keeps only library ids that exist. Saved in plans, where you can edit it or regenerate it on the setup page. If the call fails, the next tick tries again.'],
+['sched>app','Sunday 6 pm, each local time','The weekly summary is due: everyone\'s week, what\'s unpaid, next week\'s titles and a link to your track record.'],
+['app>meta','Sent to Meta','As text inside the 24-hour window, otherwise the weekly_summary template.'],
+['meta>you','You get the summary','Your brother gets his at his own 6 pm.']]},
 {n:'Morning card',steps:[
 ['sched>app','6:30 am, each local time','Each person picks the time. The tick finds whose morning it is.'],
 ['app>cosmos','Looks up today, writes the outbox','Today\'s slot from the saved plan: workout, light day, challenge or optional. The entry card:sai:2026-12-07 can exist only once, so the card goes out once.'],
-['app>meta','Sends the card','A Utility template with the exercises and three buttons: Done, Swap, Excuse. Optional days get a lighter "if you feel like it" card, or none.'],
+['app>meta','Sends the card','Template workout_card_v2: the numbered exercises, a Show me how link to the day\'s page (an animation, real photos and steps for each exercise, plus the calm-mind practice), and Done, Walked 10k, Swap and Excuse buttons. Optional days get a card only if the plan has exercises.'],
 ['meta>you','On your phone','Your tap goes to the service, never straight to your brother.']]},
 {n:'Check in',steps:[
 ['you>meta','You tap Done','After the workout. Typing "done" works too.'],
@@ -377,29 +373,28 @@ const S=[
 ['app>cosmos','Saved to the inbox, then 200','Stored under Meta\'s message id, and Meta gets its 200 within milliseconds. If Meta resends it, the same id means it is stored once.'],
 ['app>cosmos','Day marked done','Handled straight after. Against your own calendar day, so late evening in the US and morning in India each count for the right person. Two outbox entries: one to you, one to your brother.'],
 ['app>meta','Two replies','Each outbox entry is marked sent once Meta accepts it.'],
-['meta>you','Confirmation','Your streak. Free: it\'s a reply inside the 24-hour window.'],
+['meta>you','Confirmation','The week\'s progress, and a streak milestone when you reach one. Free: it\'s a reply inside the 24-hour window.'],
 ['meta>bro','Your brother is told','"Sai finished Monday\'s workout." Free if he wrote in the last 24 hours, otherwise a template.']]},
 {n:'Challenge day',steps:[
-['you>meta','Reply in your own words','"plank 1:35, then 22 push-ups, knees after 15"'],
+['you>meta','Text your score','"score plank 1:35", as the challenge\'s notes say.'],
 ['meta>app','Signed webhook','Same path as a tap.'],
-['app>cosmos','Saved to the inbox, then 200','Meta gets its answer before the model is called, so a slow model never makes Meta wait.'],
-['app>claude','GPT-5-mini reads it','Today\'s slot says the reply is a result, not a command. GPT-5-mini turns it into plank 95 s, push-ups 22 (15 full). If unsure, it asks you to confirm.'],
-['app>cosmos','Saved, compared','Checked against your past results for a personal best, and the replies written to the outbox.'],
-['app>meta','Results go out','Your result now, your brother\'s once he posts.'],
-['meta>bro','Your brother sees the numbers','Side by side in the Sunday summary too.']]},
+['app>cosmos','Saved to the inbox, then 200','Meta gets its answer straight away; the work happens after.'],
+['app>cosmos','Read and compared','Code reads it as plank 95 s, puts it on today\'s check-in (marking the day done) and compares it with your best, and the replies go to the outbox.'],
+['app>meta','Results go out','"🏆 A new personal best (was 1:20)!" to you, and a pact update to your brother.'],
+['meta>bro','Your brother sees it','"Sai scored plank 1:35 on Saturday\'s challenge 🏆". Both scores side by side on the track record, and the planner names them as the score to beat.']]},
 {n:'Excused day',steps:[
-['bro>meta','He taps Excuse','Then Sick or Travel, or types a reason.'],
+['bro>meta','He taps Excuse','Or types "excuse". No reason needed; you see that he was excused.'],
 ['meta>app','Signed webhook','Same path as Done.'],
 ['app>cosmos','Saved to the inbox, then 200','Answered straight away.'],
-['app>cosmos','Day excused','No IOU. Excuses are allowed until the day closes; PAUSE with dates covers a long trip. The excuse is counted in the Sunday summary, so the honour system stays visible.'],
+['app>cosmos','Day excused','No IOU. Excuses are allowed until the day closes (a pause for a long trip isn\'t built yet). The excuse is counted in the Sunday summary and shown on the track record, so the honour system stays visible.'],
 ['app>meta','Partner update','Sent to you.'],
-['meta>you','You are told','"Ravi is excused today: travel."']]},
+['meta>you','You are told','"Ravi is excused for Thursday."']]},
 {n:'Missed day',steps:[
 ['sched>app','9 am, the morning after','The late check-in window ends. (An 8 pm reminder went out the evening before.) The tick checks yesterday.'],
 ['app>cosmos','Nothing logged: IOU recorded','A required day with no Done, Swap or Excuse: ₹500 owed to your charity. The IOU id miss:ravi:2026-12-10 can exist only once, so a repeat tick changes nothing.'],
 ['app>meta','Both are told','Two outbox entries, two messages.'],
 ['meta>bro','Your brother','"Thursday was missed: ₹500 to Sai\'s charity. Reply PAID once you have donated."'],
-['meta>you','You','"Ravi missed Thursday: ₹500 to your charity." The total is always in STATUS.']]},
+['meta>you','You','"Ravi missed Thursday: ₹500 to your charity." Text "stats" for the track record with the total.']]},
 {n:'A send fails',steps:[
 ['app>meta','Meta is down','The send to Meta fails or times out. The outbox entry stays pending, so nothing is lost.'],
 ['sched>app','Next tick, within 15 minutes','The scheduled job wakes the app, which looks for pending work as well as new timed work.'],
