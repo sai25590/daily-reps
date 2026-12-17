@@ -1,4 +1,5 @@
 import type { CheckIn } from '../checkin/model';
+import type { Goal, GoalWeek, PlanItem, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
@@ -24,6 +25,18 @@ export interface ContactRecord {
   lastInboundAt?: string;
   /** The last few questions and the coach's answers, so a follow-up question makes sense. */
   chat?: ChatTurn[];
+  /** A week of goals being planned with the AI in the chat (src/goals/service.ts); unset when not planning. */
+  planning?: PlanningState;
+}
+
+export interface PlanningState {
+  /** The Monday of the week being planned. */
+  weekStart: string;
+  startedAt: string;
+  /** The planning conversation so far: the member's messages and the planner's questions or proposals. */
+  turns: ChatTurn[];
+  /** The planner's latest proposal, waiting for "ok". */
+  draft?: { goals: Goal[]; days: Record<string, PlanItem[]>; summary: string };
 }
 
 export interface ChatTurn {
@@ -88,6 +101,14 @@ export interface Store {
   getContact(phone: string): Promise<ContactRecord | undefined>;
   /** Replace the contact's chat history. */
   saveChat(phone: string, chat: ChatTurn[]): Promise<void>;
+  /** Set or clear (undefined) the goals planning conversation. */
+  savePlanning(phone: string, planning: PlanningState | undefined): Promise<void>;
+
+  getGoalWeek(id: string): Promise<StoredGoalWeek | undefined>;
+  /** Without `version`: create, 'conflict' if it exists. With it: replace only if still that version. */
+  saveGoalWeek(week: GoalWeek, version?: string): Promise<'ok' | 'conflict' | 'missing'>;
+  /** A member's goal weeks in a pact, newest first. */
+  listGoalWeeks(pactId: string, memberId: string, limit: number): Promise<StoredGoalWeek[]>;
 
   /** Create or replace the member's check-in for that day. */
   putCheckIn(c: CheckIn): Promise<void>;

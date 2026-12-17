@@ -1,7 +1,8 @@
 import type { CheckIn } from '../checkin/model';
+import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
-import type { Box, ChatTurn, ContactRecord, MessageRecord, Store, WorkItem, WorkResult } from './types';
+import type { Box, ChatTurn, ContactRecord, MessageRecord, PlanningState, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /** In-process store for local development and tests. Not durable. */
@@ -12,6 +13,7 @@ export class MemoryStore implements Store {
   readonly pacts = new Map<string, StoredPact>();
   readonly plans = new Map<string, StoredWeekPlan>();
   readonly checkIns = new Map<string, CheckIn>();
+  readonly goalWeeks = new Map<string, StoredGoalWeek>();
   private versions = 0;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -141,6 +143,33 @@ export class MemoryStore implements Store {
   async saveChat(phone: string, chat: ChatTurn[]): Promise<void> {
     const c = this.contacts.get(phone) ?? { id: phone, optedOut: false };
     this.contacts.set(phone, { ...c, chat });
+  }
+
+  async savePlanning(phone: string, planning: PlanningState | undefined): Promise<void> {
+    const { planning: _drop, ...c } = this.contacts.get(phone) ?? { id: phone, optedOut: false };
+    this.contacts.set(phone, { ...c, ...(planning ? { planning } : {}) });
+  }
+
+  async getGoalWeek(id: string) {
+    const w = this.goalWeeks.get(id);
+    return w && structuredClone(w);
+  }
+
+  async saveGoalWeek(week: GoalWeek, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const cur = this.goalWeeks.get(week.id);
+    if (version === undefined && cur) return 'conflict';
+    if (version !== undefined && !cur) return 'missing';
+    if (version !== undefined && cur!.version !== version) return 'conflict';
+    this.goalWeeks.set(week.id, { ...structuredClone(week), version: String(++this.versions) });
+    return 'ok';
+  }
+
+  async listGoalWeeks(pactId: string, memberId: string, limit: number): Promise<StoredGoalWeek[]> {
+    return [...this.goalWeeks.values()]
+      .filter((w) => w.pactId === pactId && w.memberId === memberId)
+      .sort((a, b) => b.weekStart.localeCompare(a.weekStart))
+      .slice(0, limit)
+      .map((w) => structuredClone(w));
   }
 
   async listOwed(pactId: string): Promise<CheckIn[]> {

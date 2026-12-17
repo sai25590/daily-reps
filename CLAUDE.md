@@ -5,7 +5,7 @@ Workout routines sent over the Meta WhatsApp Cloud API; Node/TypeScript (Fastify
 ## Commands
 
 - `npm run dev`: local server on :8080 with the in-memory store, loads `.env`. Nothing calls `/internal/tick` locally; call it yourself to retry pending work
-- `npm test`, `npm run typecheck`: run both before calling a change done
+- `npm test`, `npm run typecheck`: run both before calling a change done. Run tests from PowerShell: from Git Bash, vitest on this machine often fails every file with "Cannot read properties of undefined (reading 'config')" before any test runs
 
 ## Azure
 

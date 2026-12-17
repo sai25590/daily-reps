@@ -6,6 +6,8 @@ import { RecordLinks, WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
 import { Catalog } from './exercise/catalog';
 import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
+import { GptGoalPlanner, unconfiguredGoalPlanner } from './goals/planner';
+import { GoalService } from './goals/service';
 import { Conversation } from './chat/conversation';
 import { CheckInService } from './checkin/service';
 import { Notifier } from './notify/notifier';
@@ -67,8 +69,24 @@ async function main() {
   const recordLinks = new RecordLinks(config.API_KEY);
   const base = publicUrl(config);
   const recordToken = (pact: Pact, member: Member, today: string) => recordLinks.token(pact.id, member.id, today);
-  conversation = new Conversation(store, new CheckInService(store), coach, notifier, enqueue, logger, undefined, (pact, member) =>
-    `${base}/me/${recordToken(pact, member, localDate(new Date(), member.timeZone))}`,
+  // Weekly goals beyond the workout, planned and logged in the same chat (src/goals).
+  const goals = new GoalService(
+    store,
+    openai ? new GptGoalPlanner(openai, config.PLANNER_MODEL) : unconfiguredGoalPlanner,
+    enqueue,
+    (member) => notifier.inWindow(member),
+    logger,
+  );
+  conversation = new Conversation(
+    store,
+    new CheckInService(store),
+    coach,
+    notifier,
+    enqueue,
+    logger,
+    undefined,
+    (pact, member) => `${base}/me/${recordToken(pact, member, localDate(new Date(), member.timeZone))}`,
+    goals,
   );
   const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON });
 
@@ -87,7 +105,7 @@ async function main() {
     logger,
   );
 
-  const app = buildServer({ config, runner, store, plans, cards, routine, catalog, logger });
+  const app = buildServer({ config, runner, store, plans, cards, routine, goals, catalog, logger });
   await app.listen({ host: '0.0.0.0', port: config.PORT });
   logger.info({ store: config.STORE_DRIVER, planner: plans.planner.model ?? 'off', coach: coach.configured ? config.PLANNER_MODEL : 'off', todoLine: numbers.todo ? 'on' : 'off', exercises: catalog.size, publicUrl: base }, 'started');
 

@@ -1,0 +1,409 @@
+import { weekday } from '../checkin/service';
+import { isRequired, localTime, type CheckIn } from '../checkin/model';
+import type { Logger } from '../logger';
+import type { Member, Pact } from '../pact/model';
+import { addDays, localDate, mondayOf } from '../plan/model';
+import type { ChatTurn, PlanningState, Store } from '../store/types';
+import {
+  goalWeekId,
+  itemText,
+  progressOf,
+  tidyDays,
+  weekDates,
+  workoutTally,
+  type Goal,
+  type GoalProgress,
+  type GoalWeek,
+  type PlanItem,
+  type StoredGoalWeek,
+} from './model';
+import type { GoalPlanner, IntakeResult } from './planner';
+
+type GoalStore = Pick<Store, 'getGoalWeek' | 'saveGoalWeek' | 'listGoalWeeks' | 'getContact' | 'savePlanning' | 'saveChat' | 'listCheckIns' | 'listPacts' | 'getWork'>;
+type Enqueue = (id: string, n: { requestId: string; to: string; text: string; reference?: string }) => Promise<unknown>;
+
+/** A planning conversation left this long is dropped: the next message is read as usual. */
+const PLANNING_MS = 36 * 3600_000;
+/** The morning focus goes out from the member's card time until this time. */
+export const FOCUS_UNTIL = '12:00';
+const HISTORY_TURNS = 6;
+const HISTORY_MS = 12 * 3600_000;
+
+export const GOALS_HELP = `- Send "plan my week" to set your goals for the week with me: habits, things to get done, time to put in. You can add more any day ("add task: send slides by Fri").
+- Then just tell me what you did, like "did 4 puzzles, called mom, studied 1.5h". Send "goals" to see where you stand.`;
+
+const PLAN_RE = /^(plan|plan (my )?(week|goals)|plan the week|set (my )?goals|new goals|goals plan|let'?s plan)$/;
+const GOALS_RE = /^(my )?(goals|goal status|todo|todos|to-?do list)$/;
+// Not "stop": STOP pauses every message from the number (src/whatsapp/handlers.ts) and never gets here.
+const CANCEL_RE = /^(cancel|stop planning|never ?mind|forget it|quit)$/;
+const OK_RE = /^(ok|okay|k|yes|yep|yeah|y|sure|looks good|good|great|perfect|sounds good|confirm|confirmed|go|lgtm|do it|👍|✅)$/;
+const ADD_RE = /^(add|new task|task|todo|to-?do)\b/;
+
+const clean = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
+export const isPlanCommand = (text: string) => PLAN_RE.test(clean(text));
+export const isGoalsCommand = (text: string) => GOALS_RE.test(clean(text));
+
+/**
+ * Weekly goals for one member: planned with the AI in a short chat ("plan my week"), logged by texting what they did,
+ * changed any day ("add task: …"), with a focus message each morning. Goals are private to the member.
+ */
+export class GoalService {
+  constructor(
+    private readonly store: GoalStore,
+    readonly planner: GoalPlanner,
+    private readonly enqueue: Enqueue,
+    private readonly inWindow: (member: Member) => Promise<boolean>,
+    private readonly logger: Logger,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * A message that isn't a pact command. Returns the reply, or undefined when it isn't about goals (the coach
+   * answers it then).
+   */
+  async handle(pact: Pact, member: Member, text: string, messageId: string): Promise<string | undefined> {
+    const contact = await this.store.getContact(member.phone);
+    const planning = contact?.planning && this.now().getTime() - Date.parse(contact.planning.startedAt) < PLANNING_MS ? contact.planning : undefined;
+
+    if (isPlanCommand(text)) return this.startPlanning(pact, member);
+    if (planning) return this.continuePlanning(pact, member, planning, text);
+    if (isGoalsCommand(text)) return this.status(pact, member);
+    if (!this.planner.configured) return undefined;
+
+    const today = this.today(member);
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    if (!week?.goals.length && !ADD_RE.test(clean(text))) return undefined;
+    return this.intake(pact, member, week, text, messageId, contact?.chat ?? []);
+  }
+
+  // ---- planning --------------------------------------------------------------------------------------------
+
+  /** Mon–Sat plans the rest of this week; Sunday plans next week. */
+  private planningWeek(member: Member) {
+    const today = this.today(member);
+    const sunday = addDays(mondayOf(today), 6) === today;
+    const weekStart = sunday ? addDays(today, 1) : mondayOf(today);
+    return { weekStart, from: sunday ? weekStart : today };
+  }
+
+  private async startPlanning(pact: Pact, member: Member): Promise<string> {
+    if (!this.planner.configured) return 'I can\'t plan goals yet (no AI model is set up).';
+    const { weekStart } = this.planningWeek(member);
+    await this.store.savePlanning(member.phone, { weekStart, startedAt: this.now().toISOString(), turns: [] });
+    const last = (await this.store.listGoalWeeks(pact.id, member.id, 2)).find((w) => w.weekStart < weekStart && w.goals.length);
+    const existing = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, weekStart));
+    const lines = [
+      `🗓️ Let's plan your week of ${shortDate(weekStart)}${existing?.goals.length ? ' (I\'ll change the days still ahead)' : ''}.`,
+      '',
+      'Tell me what you want to get done, in your own words. For example: "10 chess puzzles, study for interviews 3 hours, swimming and tennis for my son, call my parents every other day, finish the office project, sleep well, stay calm".',
+    ];
+    if (existing?.goals.length) lines.push('', `Now: ${existing.goals.map((g) => g.title).join(', ')}. Tell me what to change.`);
+    else if (last) lines.push('', `Last week: ${last.goals.map((g) => g.title).join(', ')}. Send "same" to keep them.`);
+    lines.push('', 'I may ask a couple of questions to put things on the right days. Send "cancel" to stop.');
+    this.logger.info({ pact: pact.id, member: member.id, weekStart }, 'goal planning started');
+    return lines.join('\n');
+  }
+
+  private async continuePlanning(pact: Pact, member: Member, planning: PlanningState, text: string): Promise<string> {
+    if (CANCEL_RE.test(clean(text))) {
+      await this.store.savePlanning(member.phone, undefined);
+      return 'Okay, I stopped planning. Your goals stay as they were.';
+    }
+    if (planning.draft && OK_RE.test(clean(text))) return this.commit(pact, member, planning);
+
+    const at = this.now().toISOString();
+    const turns: ChatTurn[] = [...planning.turns, { role: 'user' as const, text: text.slice(0, 1500), at }].slice(-12);
+    const { from } = this.planningWeek(member);
+    const id = goalWeekId(pact.id, member.id, planning.weekStart);
+    const existing = await this.store.getGoalWeek(id);
+    const current = planning.draft ?? (existing?.goals.length ? { goals: existing.goals, days: existing.days } : undefined);
+    let result;
+    try {
+      result = await this.planner.plan({
+        name: member.name,
+        now: this.nowText(member),
+        weekStart: planning.weekStart,
+        from: from > planning.weekStart ? from : planning.weekStart,
+        workouts: await this.workoutDays(pact, member, planning.weekStart),
+        lastWeek: await this.lastWeek(pact, member, planning.weekStart),
+        ...(current ? { current: { goals: current.goals, days: current.days } } : {}),
+        turns,
+      });
+    } catch (err) {
+      this.logger.error({ err, pact: pact.id, member: member.id }, 'goal planner failed');
+      return 'Sorry, I couldn\'t plan that just now. Send it again in a minute.';
+    }
+    if (result.status === 'ask') {
+      await this.store.savePlanning(member.phone, { ...planning, turns: [...turns, { role: 'assistant', text: result.questions, at }] });
+      this.logger.info({ pact: pact.id, member: member.id }, 'goal planner asked');
+      return result.questions;
+    }
+    const draft = { goals: result.goals, days: result.days, summary: result.summary };
+    await this.store.savePlanning(member.phone, { ...planning, draft, turns: [...turns, { role: 'assistant', text: result.summary, at }] });
+    this.logger.info({ pact: pact.id, member: member.id, goals: draft.goals.length }, 'goal plan proposed');
+    return `${result.summary}\n\nReply *ok* to start, or tell me what to change.`;
+  }
+
+  private async commit(pact: Pact, member: Member, planning: PlanningState): Promise<string> {
+    const draft = planning.draft!;
+    const { from } = this.planningWeek(member);
+    const start = from > planning.weekStart ? from : planning.weekStart;
+    const saved = await this.update(pact, member, planning.weekStart, (w) => ({
+      ...w,
+      goals: draft.goals,
+      days: { ...keepBefore(w.days, start), ...pickFrom(draft.days, start) },
+    }));
+    await this.store.savePlanning(member.phone, undefined);
+    this.logger.info({ pact: pact.id, member: member.id, weekStart: planning.weekStart, goals: saved.goals.length }, 'goal week set');
+    return `✅ Your week is set: ${saved.goals.length} ${saved.goals.length === 1 ? 'goal' : 'goals'}. Each morning I'll send your focus for the day.\n\nTell me what you get done, like "did 3 puzzles" or "studied 1h". Send "goals" to see where you stand, or "add task: …" any day.`;
+  }
+
+  // ---- logging and changes ---------------------------------------------------------------------------------
+
+  private async intake(pact: Pact, member: Member, week: StoredGoalWeek | undefined, text: string, messageId: string, chat: ChatTurn[]) {
+    const today = this.today(member);
+    const weekStart = mondayOf(today);
+    if (week?.log.some((l) => l.messageId === messageId)) return 'Got it, that\'s logged already.';
+    const progress = await this.progress(pact, member, week);
+    const since = this.now().getTime() - HISTORY_MS;
+    const history = chat.filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
+    let result: IntakeResult;
+    try {
+      result = await this.planner.intake({
+        name: member.name,
+        now: this.nowText(member),
+        today,
+        weekStart,
+        goals: progress.length ? progress.map((p) => `- ${p.goal.id}: ${p.goal.title} (${p.goal.kind}): ${p.label}`).join('\n') : 'None yet.',
+        plan: planText(week, today),
+        current: { goals: week?.goals ?? [], days: week?.days ?? {} },
+        message: text.slice(0, 1500),
+        history,
+      });
+    } catch (err) {
+      this.logger.error({ err, pact: pact.id, member: member.id }, 'goal intake failed');
+      return 'Sorry, I couldn\'t log that just now. Send it again in a minute.';
+    }
+    if (!result.handled) return undefined;
+
+    const dates = new Set(weekDates(weekStart).filter((d) => d <= today));
+    const at = this.now().toISOString();
+    const saved = await this.update(pact, member, weekStart, (w) => {
+      const ids = new Set((result.change?.goals ?? w.goals).map((g) => g.id));
+      const logs = result.logs
+        .filter((l) => ids.has(l.goalId) && dates.has(l.date) && Number.isFinite(l.amount) && l.amount >= 0 && l.amount <= 10_000)
+        .map((l) => ({ ...l, at, messageId }));
+      return {
+        ...w,
+        log: w.log.some((l) => l.messageId === messageId) ? w.log : [...w.log, ...logs],
+        ...(result.change ? { goals: result.change.goals, days: applyEdits(w.days, result.change, today, weekStart) } : {}),
+      };
+    });
+    this.logger.info({ pact: pact.id, member: member.id, logs: result.logs.length, changed: !!result.change }, 'goals updated');
+    const reply = result.reply || `Logged. ${await this.standing(pact, member, saved)}`;
+    const turns: ChatTurn[] = [...history, { role: 'user', text: text.slice(0, 1000), at }, { role: 'assistant', text: reply.slice(0, 2000), at }];
+    await this.store.saveChat(member.phone, turns.slice(-HISTORY_TURNS));
+    return reply;
+  }
+
+  /** Read-modify-write a member's goal week, creating it if needed. Retries when someone else saved in between. */
+  private async update(pact: Pact, member: Member, weekStart: string, fn: (w: GoalWeek) => GoalWeek): Promise<GoalWeek> {
+    const id = goalWeekId(pact.id, member.id, weekStart);
+    for (let i = 0; i < 5; i++) {
+      const cur = await this.store.getGoalWeek(id);
+      const at = this.now().toISOString();
+      const base: GoalWeek = cur
+        ? { id, pactId: cur.pactId, memberId: cur.memberId, weekStart: cur.weekStart, goals: cur.goals, days: cur.days, log: cur.log, createdAt: cur.createdAt, updatedAt: cur.updatedAt }
+        : { id, pactId: pact.id, memberId: member.id, weekStart, goals: [], days: {}, log: [], createdAt: at, updatedAt: at };
+      const next = { ...fn(base), updatedAt: at };
+      if ((await this.store.saveGoalWeek(next, cur?.version)) === 'ok') return next;
+    }
+    throw new Error(`goal week ${id}: too many concurrent changes`);
+  }
+
+  // ---- reading -------------------------------------------------------------------------------------------
+
+  /** Progress on each goal this week (or the given week), the workout goal from the pact's check-ins. */
+  async progress(pact: Pact, member: Member, week: GoalWeek | undefined): Promise<GoalProgress[]> {
+    if (!week?.goals.length) return [];
+    const today = this.today(member);
+    let workout: { done: number; required: number } | undefined;
+    if (week.goals.some((g) => g.kind === 'workout')) {
+      const mine = (await this.store.listCheckIns(pact.id, week.weekStart)).filter((c) => c.memberId === member.id);
+      workout = workoutTally(mine, requiredDates(pact, week.weekStart, mine), today);
+    }
+    return week.goals.map((g) => progressOf(g, week.log, workout));
+  }
+
+  /** "Puzzles 6/10 · Study 1.5/3 h", for the goals not hit yet (or all hit). */
+  private async standing(pact: Pact, member: Member, week: GoalWeek) {
+    const p = await this.progress(pact, member, week);
+    const open = p.filter((x) => !x.hit);
+    return open.length ? open.map((x) => `${x.goal.title} ${x.label}`).join(' · ') : 'Every goal is hit this week 🎉';
+  }
+
+  /** "goals": where they stand this week, and today's plan. */
+  async status(pact: Pact, member: Member): Promise<string> {
+    const today = this.today(member);
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    if (!week?.goals.length) return 'You have no goals for this week yet. Send "plan my week" to set them.';
+    const progress = await this.progress(pact, member, week);
+    const lines = ['🎯 *Your goals this week*', ...progress.map((p) => `${p.hit ? '✅' : '▫️'} ${p.goal.title}: ${p.label}`)];
+    const todays = todayItems(week, today);
+    if (todays.length) lines.push('', '*Today*', ...todays.map((t) => `- ${t}`));
+    return lines.join('\n');
+  }
+
+  /** For the track-record page: this week's progress and how earlier weeks went. Undefined when they've never set goals. */
+  async record(pact: Pact, member: Member): Promise<GoalRecord | undefined> {
+    const weeks = await this.store.listGoalWeeks(pact.id, member.id, 13);
+    if (!weeks.some((w) => w.goals.length)) return undefined;
+    const thisWeek = mondayOf(this.today(member));
+    const current = weeks.find((w) => w.weekStart === thisWeek);
+    const past: GoalRecord['past'] = [];
+    for (const w of weeks.filter((x) => x.weekStart < thisWeek && x.goals.length).slice(0, 12)) {
+      const p = await this.progress(pact, member, w);
+      past.push({ weekStart: w.weekStart, hit: p.filter((x) => x.hit).length, total: p.length });
+    }
+    return { weekStart: thisWeek, progress: await this.progress(pact, member, current), past };
+  }
+
+  /** The member's goals as lines for the coach's facts; empty when there are none. */
+  async facts(pact: Pact, member: Member): Promise<string[]> {
+    const today = this.today(member);
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    if (!week?.goals.length) return [];
+    const progress = await this.progress(pact, member, week);
+    return [
+      '',
+      `${member.name}'s own goals this week (private to them; never share with other members):`,
+      ...progress.map((p) => `- ${p.goal.title} (${p.goal.kind}): ${p.label}${p.hit ? ', hit' : ''}`),
+      `Planned today: ${todayItems(week, today).join(', ') || 'nothing'}.`,
+    ];
+  }
+
+  // ---- the morning focus ---------------------------------------------------------------------------------
+
+  /**
+   * Run by every tick: from each member's card time until noon, a short focus for the day to anyone with goals
+   * this week. Plain text only, so it goes out only inside the 24-hour window; its outbox id is per member and day.
+   */
+  async sendFocus(): Promise<{ queued: number; outsideWindow: number }> {
+    const result = { queued: 0, outsideWindow: 0 };
+    for (const pact of await this.store.listPacts()) {
+      for (const member of pact.members) {
+        try {
+          const now = this.now();
+          const today = localDate(now, member.timeZone);
+          const time = localTime(now, member.timeZone);
+          if (time < member.morningCard || time >= FOCUS_UNTIL) continue;
+          const id = `focus:${pact.id}:${member.id}:${today}`;
+          if (await this.store.getWork('outbox', id)) continue;
+          const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+          if (!week?.goals.length) continue;
+          if (!(await this.inWindow(member))) {
+            result.outsideWindow++;
+            continue;
+          }
+          const text = focusText(week, today, await this.progress(pact, member, week));
+          await this.enqueue(id, { requestId: id, to: member.phone, text, reference: id });
+          result.queued++;
+          this.logger.info({ pact: pact.id, member: member.id, date: today }, 'goal focus queued');
+        } catch (err) {
+          this.logger.error({ err, pact: pact.id, member: member.id }, 'goal focus failed; the next tick retries');
+        }
+      }
+    }
+    return result;
+  }
+
+  // ---- helpers -------------------------------------------------------------------------------------------
+
+  private today(member: Member) {
+    return localDate(this.now(), member.timeZone);
+  }
+
+  private nowText(member: Member) {
+    const today = this.today(member);
+    return `${weekday(today)} ${today}, ${localTime(this.now(), member.timeZone)}`;
+  }
+
+  private async workoutDays(pact: Pact, member: Member, weekStart: string) {
+    if (!pact.startsOn) return '';
+    const mine = (await this.store.listCheckIns(pact.id, weekStart)).filter((c) => c.memberId === member.id);
+    return weekDates(weekStart)
+      .map((d) => `- ${weekday(d)} ${d}: ${d < pact.startsOn! ? 'no workout' : isRequired(pact, d, mine) ? `${pact.week[dayKey(d)].slot} day (${pact.training.minutes} min)` : 'optional workout'}`)
+      .join('\n');
+  }
+
+  private async lastWeek(pact: Pact, member: Member, weekStart: string) {
+    const last = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, addDays(weekStart, -7)));
+    if (!last?.goals.length) return '';
+    const p = await this.progress(pact, member, last);
+    return p.map((x) => `- ${x.goal.title} (${x.goal.kind}, target ${x.goal.target}${x.goal.unit ? ` ${x.goal.unit}` : ''}): ${x.label}, ${x.hit ? 'hit' : 'not hit'}`).join('\n');
+  }
+}
+
+export interface GoalRecord {
+  weekStart: string;
+  progress: GoalProgress[];
+  /** Earlier weeks, newest first: how many goals were hit of how many. */
+  past: { weekStart: string; hit: number; total: number }[];
+}
+
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const dayKey = (date: string) => DAY_KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+const shortDate = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+/** The pact's required workout days in a week for this member, from the start date on. */
+export function requiredDates(pact: Pact, weekStart: string, mine: CheckIn[]): string[] {
+  if (!pact.startsOn) return [];
+  return weekDates(weekStart).filter((d) => d >= pact.startsOn! && isRequired(pact, d, mine));
+}
+
+/**
+ * A change from the chat, from `today` on: removes, then adds (an add for a goal already on that date replaces it).
+ * Days before today never change. Items of goals no longer in the list are dropped.
+ */
+export function applyEdits(days: Record<string, PlanItem[]>, change: NonNullable<IntakeResult['change']>, today: string, weekStart: string) {
+  const next: Record<string, PlanItem[]> = Object.fromEntries(Object.entries(days).map(([d, items]) => [d, [...items]]));
+  for (const r of change.remove) {
+    if (r.date >= today && next[r.date]) next[r.date] = next[r.date]!.filter((i) => i.goalId !== r.goalId);
+  }
+  for (const { date, ...item } of change.add) {
+    if (date < today) continue;
+    next[date] = [...(next[date] ?? []).filter((i) => i.goalId !== item.goalId), item];
+  }
+  return tidyDays(next, change.goals, weekStart);
+}
+
+const keepBefore = (days: Record<string, PlanItem[]>, date: string) => Object.fromEntries(Object.entries(days).filter(([d]) => d < date));
+const pickFrom = (days: Record<string, PlanItem[]>, date: string) => Object.fromEntries(Object.entries(days).filter(([d]) => d >= date));
+
+function todayItems(week: GoalWeek, today: string): string[] {
+  const byId = new Map(week.goals.map((g) => [g.id, g] as [string, Goal]));
+  return (week.days[today] ?? []).flatMap((i) => (byId.has(i.goalId) ? [itemText(byId.get(i.goalId)!, i)] : []));
+}
+
+function planText(week: GoalWeek | undefined, today: string): string {
+  if (!week) return 'Nothing planned.';
+  const byId = new Map(week.goals.map((g) => [g.id, g] as [string, Goal]));
+  const lines = Object.entries(week.days)
+    .filter(([d]) => d >= today)
+    .sort()
+    .map(([d, items]) => `- ${weekday(d)} ${d}: ${items.flatMap((i) => (byId.has(i.goalId) ? [itemText(byId.get(i.goalId)!, i)] : [])).join(', ')}`);
+  return lines.join('\n') || 'Nothing planned.';
+}
+
+/** The morning focus: today's items, then where the week stands on what isn't hit yet. */
+export function focusText(week: GoalWeek, today: string, progress: GoalProgress[]): string {
+  const lines = ['🎯 *Today\'s focus*'];
+  const todays = todayItems(week, today);
+  lines.push(...(todays.length ? todays.map((t) => `- ${t}`) : ['- Nothing planned today: a good day to catch up.']));
+  const tracked = progress.filter((p) => !p.hit && p.goal.kind !== 'feel' && p.goal.kind !== 'workout');
+  if (tracked.length) lines.push('', `This week: ${tracked.map((p) => `${p.goal.title} ${p.label}`).join(' · ')}`);
+  const feel = week.goals.filter((g) => g.kind === 'feel' || g.kind === 'daily');
+  if (feel.length) lines.push(`Tonight, tell me: ${feel.map((g) => g.title.toLowerCase()).join(', ')}.`);
+  lines.push('', 'Text me what you get done, like "did 2 puzzles".');
+  return lines.join('\n');
+}
