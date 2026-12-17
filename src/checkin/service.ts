@@ -2,6 +2,8 @@ import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf } from '../plan/model';
 import type { Store } from '../store/types';
 import { checkInId, dayOf, DAY_CLOSES, formatMoney, isDone, isOpen, isRequired, payee, swappedInto, type CheckIn } from './model';
+import { allCheckIns, memberRecord, streakNews } from './record';
+import { beats, bestOf, formatScore, sameKind, type Score } from './score';
 
 export type CheckInAction = 'done' | 'steps' | 'swap' | 'excuse';
 
@@ -85,11 +87,12 @@ export class CheckInService {
       const progress = await this.progress(pact, member, weekStart);
       const what = swappedHere ? `${day} (your swapped workout from ${weekday(swappedHere.date)})` : day;
       const how = action === 'steps' ? ' with 10,000 steps 🚶' : '';
+      const streak = required ? await this.streak(pact, member, date) : undefined;
       return {
         reply: required
-          ? `Logged ✅ ${what} is done${how}. Nice work, ${member.name}. ${progress}`
+          ? `Logged ✅ ${what} is done${how}. Nice work, ${member.name}. ${progress}${streak ? `\n\n${streak.reply}` : ''}`
           : `Logged ✅ ${day} is optional, so this one is a bonus${how}. Nice work, ${member.name}.`,
-        news: `${member.name} finished ${what}${action === 'steps' ? ' with 10,000 steps 🚶' : ' ✅'}${required ? '' : ' (a bonus on an optional day)'}`,
+        news: `${member.name} finished ${what}${action === 'steps' ? ' with 10,000 steps 🚶' : ' ✅'}${required ? '' : ' (a bonus on an optional day)'}${streak ? `, ${streak.news}` : ''}`,
       };
     }
 
@@ -120,6 +123,63 @@ export class CheckInService {
       reply: `Swapped 🔁 ${day}'s workout moves to ${weekday(target)} ${target}. You'll get it as that morning's card, and ${weekday(target)} now counts as a required day.`,
       news: `${member.name} moved ${day}'s workout to ${weekday(target)}`,
     };
+  }
+
+  /**
+   * A challenge result ("score 142"). It goes on today's check-in, or yesterday's when yesterday was the
+   * challenge and is still open (scored the next morning). It also marks that day done if it wasn't.
+   */
+  async score(pact: Pact, member: Member, score: Score, messageId: string): Promise<CheckInResult> {
+    const now = this.now();
+    const today = localDate(now, member.timeZone);
+    const yesterday = addDays(today, -1);
+    const slot = (d: string) => pact.week[dayOf(d)].slot;
+    const date = slot(today) !== 'challenge' && slot(yesterday) === 'challenge' && isOpen(yesterday, member, now) ? yesterday : today;
+    const day = weekday(date);
+    const weekStart = mondayOf(date);
+    const mine = (await this.store.listCheckIns(pact.id, weekStart)).filter((c) => c.memberId === member.id);
+    const existing = mine.find((c) => c.date === date);
+    const repeat = existing?.messageId === messageId;
+    const required = isRequired(pact, date, mine);
+    const newlyDone = !isDone(existing) && !(repeat && existing);
+
+    // Their best so far of the same kind, from every other day.
+    const history = pact.startsOn ? await allCheckIns(this.store, pact.id, pact.startsOn, today) : mine;
+    const earlier = history.filter((c) => c.memberId === member.id && c.date !== date).flatMap((c) => c.scores ?? []);
+    const best = bestOf(earlier, score);
+    const isBest = !best || beats(score, best);
+
+    if (!repeat) {
+      const { swappedTo: _moved, owed: _owed, ...rest } = existing ?? ({} as Partial<CheckIn>);
+      await this.store.putCheckIn({
+        ...rest,
+        id: checkInId(pact.id, member.id, date), pactId: pact.id, memberId: member.id, date, weekStart,
+        status: isDone(existing) ? existing!.status : 'done',
+        scores: [...(existing?.scores ?? []).filter((x) => !sameKind(x, score)), score],
+        at: now.toISOString(), via: 'text', messageId,
+      });
+    }
+    const streak = newlyDone && required ? await this.streak(pact, member, date) : undefined;
+    const shown = formatScore(score);
+    const what = slot(date) === 'challenge' ? `${day}'s challenge` : day;
+    const verdict = !best ? 'Your first score of this kind is on the board.' : isBest ? `🏆 A new personal best (was ${formatScore(best)})!` : `Your best is ${formatScore(best)}.`;
+    return {
+      reply: `Scored 📊 ${shown} for ${what}. ${verdict}${newlyDone ? ` ${day} is logged as done ✅` : ''}${streak ? `\n\n${streak.reply}` : ''}`,
+      news: `${member.name} scored ${shown} on ${what}${best && isBest ? ' 🏆 a new personal best' : ''}${streak ? `, ${streak.news}` : ''}`,
+    };
+  }
+
+  /** A streak milestone or new best that logging `date` just reached, as a line for them and one for the pact. */
+  private async streak(pact: Pact, member: Member, date: string): Promise<{ reply: string; news: string } | undefined> {
+    if (!pact.startsOn) return undefined;
+    const started = { ...pact, startsOn: pact.startsOn };
+    const now = this.now();
+    const mine = (await allCheckIns(this.store, pact.id, pact.startsOn, localDate(now, member.timeZone))).filter((c) => c.memberId === member.id);
+    const news = streakNews(memberRecord(started, member, mine.filter((c) => c.date !== date), now), memberRecord(started, member, mine, now));
+    if (!news) return undefined;
+    return news.kind === 'milestone'
+      ? { reply: `🔥 ${news.days} required days in a row. Keep it going!`, news: `and is on a ${news.days}-day streak 🔥` }
+      : { reply: `🔥 ${news.days} in a row: your longest streak yet!`, news: `and set a new best streak: ${news.days} days in a row 🔥` };
   }
 
   /** The member says they've paid what they owe: every unpaid miss of theirs is marked paid. */

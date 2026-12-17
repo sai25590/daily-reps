@@ -1,3 +1,7 @@
+import { dayOf } from '../checkin/model';
+import { allCheckIns } from '../checkin/record';
+import { formatScore } from '../checkin/score';
+import { weekday } from '../checkin/service';
 import { Catalog } from '../exercise/catalog';
 import type { Logger } from '../logger';
 import { DAYS, type Day, type Pact } from '../pact/model';
@@ -5,7 +9,7 @@ import type { Store } from '../store/types';
 import { addDays, localDate, pactWeeks, planId, weekDays, type PlannedDay, type StoredWeekPlan, type WeekPlan } from './model';
 import { PlannerError, type Planner } from './planner';
 
-type PlanStore = Pick<Store, 'listPacts' | 'getPlan' | 'createPlan' | 'replacePlan'>;
+type PlanStore = Pick<Store, 'listPacts' | 'getPlan' | 'createPlan' | 'replacePlan' | 'listCheckIns'>;
 
 export type SaveResult = { ok: true; plan: StoredWeekPlan } | { ok: false; reason: 'conflict' };
 
@@ -29,6 +33,7 @@ function tidy(days: Record<Day, PlannedDay>): Record<Day, PlannedDay> {
             .map((e) => ({ name: clip(e.name, 80), detail: clip(e.detail, 160), ...(e.exerciseId ? { exerciseId: clip(e.exerciseId, 64) } : {}) }))
             .filter((e) => e.name),
           notes: clip(day.notes, 600),
+          mind: clip(day.mind ?? '', 500),
         },
       ];
     }),
@@ -61,10 +66,25 @@ export class PlanService {
     const recent = (
       await Promise.all([1, 2, 3].map((n) => this.store.getPlan(planId(pact.id, addDays(weekStart, -7 * n)))))
     ).filter((p): p is StoredWeekPlan => !!p);
+    const scores = await this.scores(pact, weekStart);
     const started = Date.now();
-    const days = tidy(await this.planner.planWeek({ pact, weekStart, recent }));
+    const days = tidy(await this.planner.planWeek({ pact, weekStart, recent, scores }));
     this.logger.info({ pact: pact.id, week: weekStart, model: this.planner.model, ms: Date.now() - started }, 'week planned');
     return this.save(pact, weekStart, days, 'ai', version);
+  }
+
+  /**
+   * The pact's challenge scores before `weekStart`, newest first (at most 30), as lines for the planner:
+   * "2026-12-12 (Saturday, challenge): Sai 142 reps".
+   */
+  private async scores(pact: Pact, weekStart: string): Promise<string[]> {
+    if (!pact.startsOn || pact.startsOn >= weekStart) return [];
+    const names = new Map(pact.members.map((m) => [m.id, m.name]));
+    return (await allCheckIns(this.store, pact.id, pact.startsOn, addDays(weekStart, -1)))
+      .filter((c) => c.scores?.length && c.date < weekStart && names.has(c.memberId))
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 30)
+      .map((c) => `${c.date} (${weekday(c.date)}, ${pact.week[dayOf(c.date)].slot}): ${names.get(c.memberId)} ${c.scores!.map(formatScore).join(', ')}`);
   }
 
   /** Store a week written or edited on the setup page. */

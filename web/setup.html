@@ -524,7 +524,8 @@
           day.exercises.push({ name: '', detail: '' }); markDirty(); renderDays();
           document.querySelector('[data-for="' + p + '.exercises.' + (day.exercises.length - 1) + '.name"]').focus();
         } }, 'Add exercise'),
-        field(p + '.notes', 'Notes (easier and harder versions, cues)', textarea(p + '.notes', day.notes, set((v) => (day.notes = v)), { maxlength: 600, rows: 2 }))));
+        field(p + '.notes', 'Notes (easier and harder versions, cues)', textarea(p + '.notes', day.notes, set((v) => (day.notes = v)), { maxlength: 600, rows: 2 })),
+        field(p + '.mind', 'Calm your mind (2–3 minutes after the workout)', textarea(p + '.mind', day.mind || '', set((v) => (day.mind = v)), { maxlength: 500, rows: 2 }))));
     });
   }
 
@@ -532,7 +533,7 @@
     const m = (wk.pact.training || DEFAULT_TRAINING).minutes;
     wk.draft = Object.fromEntries(DAYS.map((d) => {
       const slot = (wk.pact.week[d] || {}).slot;
-      return [d, { title: slot === 'optional' ? 'Optional' : '', minutes: slot === 'light' ? Math.round(m / 2) : m, exercises: [], notes: '' }];
+      return [d, { title: slot === 'optional' ? 'Optional' : '', minutes: slot === 'light' ? Math.round(m / 2) : m, exercises: [], notes: '', mind: '' }];
     }));
     show($('w-manual'), false);
     markDirty();

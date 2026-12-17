@@ -1,6 +1,8 @@
 import { DAYS, type Member, type Pact, type Slot } from '../pact/model';
 import { addDays, localDate, mondayOf } from '../plan/model';
+import type { Store } from '../store/types';
 import { type CheckIn, dayOf, formatMoney, isDone, isRequired } from './model';
+import { beats, sameKind, type Score } from './score';
 
 /**
  * A member's track record since the pact started, for the record page (`/me/<token>`).
@@ -52,6 +54,10 @@ export interface MemberRecord {
   /** Unpaid and paid stakes, formatted ("$10", "$5 + ₹500"), or '' for none. */
   unpaid: string;
   paid: string;
+  /** Every challenge score they texted in, oldest first. */
+  scores: Array<{ date: string; score: Score }>;
+  /** Their best of each kind ("plank" in seconds, unnamed reps, …), in the order first scored. */
+  bests: Array<{ date: string; score: Score }>;
 }
 
 const COUNTS: Partial<Record<DayState, true>> = { done: true, steps: true, missed: true };
@@ -91,6 +97,16 @@ export function memberRecord(pact: Pact & { startsOn: string }, member: Member, 
   const counted = sum('counted');
   const done = sum('done');
   const owed = mine.filter((c) => c.owed);
+  const scores = mine
+    .filter((c) => c.date >= pact.startsOn)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .flatMap((c) => (c.scores ?? []).map((score) => ({ date: c.date, score })));
+  const bests: Array<{ date: string; score: Score }> = [];
+  for (const s of scores) {
+    const i = bests.findIndex((b) => sameKind(b.score, s.score));
+    if (i < 0) bests.push(s);
+    else if (beats(s.score, bests[i]!.score)) bests[i] = s;
+  }
   return {
     member,
     today,
@@ -105,6 +121,8 @@ export function memberRecord(pact: Pact & { startsOn: string }, member: Member, 
     excused: sum('excused'),
     unpaid: money(owed.filter((c) => !c.owed!.paidAt)),
     paid: money(owed.filter((c) => c.owed!.paidAt)),
+    scores,
+    bests,
   };
 }
 
@@ -130,4 +148,27 @@ function money(list: CheckIn[]): string {
   const by = new Map<string, number>();
   for (const c of list) by.set(c.owed!.currency, (by.get(c.owed!.currency) ?? 0) + c.owed!.amount);
   return [...by].map(([cur, n]) => formatMoney(n, cur)).join(' + ');
+}
+
+/** Every check-in in a pact since it started, a week at a time, up to the week of `until`. */
+export async function allCheckIns(store: Pick<Store, 'listCheckIns'>, pactId: string, startsOn: string, until: string): Promise<CheckIn[]> {
+  const weeks: string[] = [];
+  for (let m = mondayOf(startsOn); m <= mondayOf(until); m = addDays(m, 7)) weeks.push(m);
+  return (await Promise.all(weeks.map((w) => store.listCheckIns(pactId, w)))).flat();
+}
+
+/** Streak lengths worth telling the pact about. */
+export const STREAK_MILESTONES = [7, 14, 21, 30, 50, 75, 100, 150, 200, 250, 300, 365];
+/** A new best streak is news from this length on (shorter ones are too common to announce). */
+export const BEST_STREAK_FROM = 5;
+
+/**
+ * What a check-in just did to a member's streak, given their record without it and with it: a milestone
+ * ("7"), a new best, or nothing. Only a longer streak counts, so logging a bonus day or re-logging is quiet.
+ */
+export function streakNews(before: MemberRecord, after: MemberRecord): { kind: 'milestone' | 'best'; days: number } | undefined {
+  if (after.streak <= before.streak) return undefined;
+  if (STREAK_MILESTONES.includes(after.streak)) return { kind: 'milestone', days: after.streak };
+  if (after.streak > before.bestStreak && after.streak >= BEST_STREAK_FROM) return { kind: 'best', days: after.streak };
+  return undefined;
 }

@@ -50,6 +50,9 @@ const STYLE = `
   ol.steps li { margin: 4px 0; }
   .tip { margin: 8px 0 0; font-size: 15px; }
   .notes { background: var(--note-bg); border-radius: 10px; padding: 12px 14px; margin-top: 4px; white-space: pre-line; }
+  .mind { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 12px; }
+  .mind h2 { font-size: 18px; margin: 0 0 6px; }
+  .mind p { margin: 0; white-space: pre-line; }
 `;
 
 function page(title: string, body: string, imgSrc: string) {
@@ -112,7 +115,8 @@ ${ex?.tip ? `<p class="tip"><b>Tip:</b> ${esc(ex.tip)}</p>` : ''}
 <h1>${esc(day.title)}</h1>
 <p class="muted">About ${day.minutes} minutes</p>
 ${items ? `<ol>\n${items}\n</ol>` : '<p>Nothing set for today: your choice.</p>'}
-${day.notes ? `<p class="notes">💡 ${esc(day.notes)}</p>` : ''}`;
+${day.notes ? `<p class="notes">💡 ${esc(day.notes)}</p>` : ''}
+${day.mind ? `<section class="mind"><h2>🧘 Calm your mind</h2><p>${esc(day.mind)}</p></section>` : ''}`;
   return page(day.title, body, ["'self'", ...catalog.mediaOrigins()].join(' '));
 }
 
