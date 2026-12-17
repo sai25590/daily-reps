@@ -10,7 +10,8 @@ export interface Planner {
   /** False when no model is set up: generating is refused and plans are written by hand. */
   readonly configured: boolean;
   readonly model: string | undefined;
-  planWeek(input: { pact: Pact; weekStart: string; recent: WeekPlan[] }): Promise<Record<Day, PlannedDay>>;
+  /** `scores` are the pact's past challenge results, newest first, one line each. */
+  planWeek(input: { pact: Pact; weekStart: string; recent: WeekPlan[]; scores?: string[] }): Promise<Record<Day, PlannedDay>>;
 }
 
 /** Why a plan couldn't be generated, in words for the person on the setup page. */
@@ -38,6 +39,7 @@ const dayOutput = z.object({
   minutes: z.number(),
   exercises: z.array(z.object({ name: z.string(), detail: z.string(), exerciseId: z.string() })),
   notes: z.string(),
+  mind: z.string(),
 });
 const weekOutput = z.object(Object.fromEntries(DAYS.map((d) => [d, dayOutput])) as Record<Day, typeof dayOutput>);
 
@@ -54,12 +56,15 @@ Plan the week as a whole, like a good coach:
 - Give each session a shape: a short warm-up, then the main part as rounds or a circuit (for example "3 rounds"), and a short finisher or cool-down where there's time.
 - Use tempo, holds and each-side counts where they make an exercise better ("3 s down, 1 s up", "each leg").
 - Progress from week to week. The input says which week of the pact this is and shows the recent weeks with their reps and times: build on them (a little more reps, time or difficulty), and from time to time repeat a past challenge so people can beat their own score. Still change the exercises, structure or focus so the week feels new.
+- Members text in their challenge scores, and you are shown them. When you repeat a challenge, name each member's score to beat in its notes ("Beat: Sai 142, Hari 120"). Say in every challenge's notes what to text in, such as "Text: score 142" or "Text: score plank 1:35".
+- Every 4th week of the pact (weeks 4, 8, 12 and so on), make the challenge a checkpoint that is always the same so progress shows: most push-ups in one set, then the longest plank. Say in its notes to text both scores, "score 32 push-ups" and "score plank 1:40".
 
 Rules:
 - Respect the group's notes on equipment, space, injuries and goals. Only use equipment the notes mention; with no notes, use bodyweight only. Use what the notes say about the people (who they are, what they want) to make the plan feel written for them.
 - Fit each day in its time.
 - For each exercise give sets and reps or time, and one short cue, in "detail" (under 80 characters). The morning card shows the exercises with these details, so keep them short.
 - "notes" are shown on the day's how-to page, not in the message. Use them (under 500 characters, short lines separated by line breaks) for how to run the session: the warm-up, the rounds and rest, the finisher or cool-down, how to score a challenge, then an easier and a harder version.
+- "mind" is a 2 to 3 minute calm-mind practice for after the session, also on the how-to page: a name, then how to do it in short lines (under 300 characters). Match it to the day (slow breathing to settle after a hard session or the challenge, a gratitude or body-scan pause on recovery days) and vary it across the week: box breathing, 4-6 breathing, counting breaths, a body scan, gratitude prompts. Plain and practical, nothing mystical.
 - Keep titles short (under 40 characters). Write plainly; no emoji.
 - Set "exerciseId" as the input says.`;
 
@@ -90,7 +95,7 @@ export class GptPlanner implements Planner {
     private readonly catalog: Catalog = Catalog.empty,
   ) {}
 
-  async planWeek({ pact, weekStart, recent }: { pact: Pact; weekStart: string; recent: WeekPlan[] }) {
+  async planWeek({ pact, weekStart, recent, scores = [] }: { pact: Pact; weekStart: string; recent: WeekPlan[]; scores?: string[] }) {
     const days = DAYS.map((d, i) => `- ${d} (${addDays(weekStart, i)}): ${pact.week[d].slot}`).join('\n');
     const history = recent.length
       ? recent
@@ -118,6 +123,9 @@ ${days}
 
 Recent weeks, to vary from:
 ${history}
+
+Challenge scores the members texted in (newest first):
+${scores.length ? scores.map((s) => `- ${s}`).join('\n') : 'None yet.'}
 
 ${libraryText(this.catalog)}`,
       reasoning: { effort: 'high' },

@@ -1,5 +1,6 @@
 import { DAYS, type Day, type Member, type Pact } from '../pact/model';
 import { addDays, localDate } from '../plan/model';
+import type { Score } from './score';
 
 /**
  * How one of a member's days went, one record per member and day:
@@ -21,6 +22,11 @@ export interface CheckIn {
   status: CheckInStatus;
   /** For a swap: the later optional day this week that the workout moved to. That day becomes required. */
   swappedTo?: string;
+  /**
+   * Challenge results they texted in ("score 142", "score plank 1:35"), one per kind: a new score of the same
+   * kind replaces the old one. Sending one also marks the day done.
+   */
+  scores?: Score[];
   /** For a miss: what the member owes, and to whom. `paidAt` is set when they say they've paid. */
   owed?: { amount: number; currency: string; charity: string; charityUrl?: string; paidAt?: string };
   /** When it was recorded (ISO). */

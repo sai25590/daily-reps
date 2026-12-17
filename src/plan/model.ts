@@ -12,6 +12,8 @@ export interface PlannedDay {
   exercises: Array<{ name: string; detail: string; exerciseId?: string }>;
   /** Form cues, easier or harder versions, anything else worth saying. */
   notes: string;
+  /** A 2–3 minute calm-mind practice after the workout (breathing, a body scan, gratitude), shown on the Show me how page. */
+  mind?: string;
 }
 
 export interface WeekPlan {
@@ -44,6 +46,7 @@ export const plannedDay = z.object({
   minutes: z.coerce.number().int().min(0).max(180),
   exercises: z.array(exercise).max(15, 'At most 15 exercises'),
   notes: z.string().trim().max(600).default(''),
+  mind: z.string().trim().max(500).default(''),
 });
 
 export const weekDays = z.object(Object.fromEntries(DAYS.map((d) => [d, plannedDay])) as Record<Day, typeof plannedDay>);

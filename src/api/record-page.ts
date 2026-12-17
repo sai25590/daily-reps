@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { RECORD_LINK_DAYS, type RecordLinks } from '../card/link';
-import { pactRecords, type DayState, type MemberRecord, type RecordWeek } from '../checkin/record';
-import type { CheckIn } from '../checkin/model';
+import { allCheckIns, pactRecords, type DayState, type MemberRecord, type RecordWeek } from '../checkin/record';
+import { formatScore, sameKind, type Score } from '../checkin/score';
 import type { Pact } from '../pact/model';
-import { addDays, mondayOf } from '../plan/model';
+import { addDays } from '../plan/model';
 import type { Store } from '../store/types';
 
 export interface RecordPageDeps {
@@ -91,6 +91,9 @@ const STYLE = `
   .strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; margin-top: 6px; }
   .strip .d { border-radius: 4px; font-size: 0; max-height: 18px; }
 
+  h3.sub { font-size: 14px; color: var(--muted); font-weight: 600; margin: 12px 0 6px; }
+  ul.bests { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  ul.bests li { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
   details { margin-top: 12px; }
   summary { cursor: pointer; color: var(--series); font-weight: 600; font-size: 14px; }
   table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
@@ -176,6 +179,40 @@ function weekTable(r: MemberRecord): string {
   return `<details><summary>Week by week, as a table</summary><table><thead><tr><th>Week of</th><th>Done</th><th>Counted</th><th>Missed</th><th>Excused</th><th>Bonus</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
+/**
+ * Challenge scores: the member's personal bests, then a table of every scored day (newest first, the last
+ * 12) with each member's result, a ★ on each personal best. Nothing at all until someone has texted a score.
+ */
+function scoresSection(records: MemberRecord[], meId: string): string {
+  if (!records.some((r) => r.scores.length)) return '';
+  const me = records.find((r) => r.member.id === meId)!;
+  const isBest = (r: MemberRecord, date: string, s: Score) => r.bests.some((b) => b.date === date && sameKind(b.score, s) && b.score.value === s.value);
+  const bests = me.bests.length
+    ? `<ul class="bests">${me.bests.map((b) => `<li><span class="fig">${esc(formatScore(b.score))}</span> <span class="muted">${esc(shortDate(b.date))}</span></li>`).join('')}</ul>`
+    : '<p class="muted">No scores from you yet. After a challenge, text your result, like "score 142".</p>';
+  // One row per day and kind of score.
+  const rows = new Map<string, { date: string; kind: Score }>();
+  for (const r of records) for (const s of r.scores) rows.set(`${s.date}|${s.score.unit}|${s.score.what ?? ''}`, { date: s.date, kind: s.score });
+  const body = [...rows.values()]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 12)
+    .map(({ date, kind }) => {
+      const label = kind.what ? `${shortDate(date)} · ${kind.what}` : shortDate(date);
+      const cells = records.map((r) => {
+        const s = r.scores.find((x) => x.date === date && sameKind(x.score, kind));
+        if (!s) return '<td class="muted">–</td>';
+        const n = formatScore({ value: s.score.value, unit: s.score.unit });
+        return `<td>${esc(n)}${isBest(r, date, s.score) ? ' <span title="Personal best">★</span>' : ''}</td>`;
+      });
+      return `<tr><td>${esc(label)}</td>${cells.join('')}</tr>`;
+    })
+    .join('');
+  const head = records.map((r) => `<th>${esc(r.member.name)}${r.member.id === meId ? ' (you)' : ''}</th>`).join('');
+  return `<section><h2>Challenge scores</h2><h3 class="sub">Your personal bests</h3>${bests}
+<h3 class="sub">Everyone, by challenge</h3><table><thead><tr><th>Day</th>${head}</tr></thead><tbody>${body}</tbody></table>
+<p class="muted" style="margin-bottom:0">★ a personal best. For time, a hold (plank, wall sit) counts the longest as best, anything else the fastest.</p></section>`;
+}
+
 function people(records: MemberRecord[], meId: string): string {
   const items = records
     .map((r) => {
@@ -213,6 +250,7 @@ ${notYet ? `<p>The pact starts on ${esc(longDate(pact.startsOn))}. Your record f
 <div class="tiles">${tiles}</div>
 <section><h2>Every day</h2>${calendar(me)}</section>
 <section><h2>Week by week</h2><p class="muted" style="margin-top:-6px">Required days done. Excused and swapped days don't count either way.</p>${weeklyBars(me.weeks)}${weekTable(me)}</section>
+${scoresSection(records, meId)}
 <section><h2>The pact</h2>${people(records, meId)}</section>
 <p class="muted" style="margin-top:18px">This page is only for you. The link works for ${RECORD_LINK_DAYS} days; text "stats" for a fresh one.</p>`;
   return page(`${me.member.name}'s track record`, body);
@@ -243,13 +281,6 @@ ${body}
 
 function notFound() {
   return page('Link expired', `<h1>This link has expired</h1><p>Track-record links work for ${RECORD_LINK_DAYS} days. Text "stats" to the number for a fresh one.</p>`);
-}
-
-/** Every check-in in a pact since it started, a week at a time. */
-export async function allCheckIns(store: Pick<Store, 'listCheckIns'>, pactId: string, startsOn: string, until: string): Promise<CheckIn[]> {
-  const weeks: string[] = [];
-  for (let m = mondayOf(startsOn); m <= mondayOf(until); m = addDays(m, 7)) weeks.push(m);
-  return (await Promise.all(weeks.map((w) => store.listCheckIns(pactId, w)))).flat();
 }
 
 /** GET /me/:token: a member's track record, with their partners'. No key: the signed token is the key. */

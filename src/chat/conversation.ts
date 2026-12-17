@@ -1,6 +1,7 @@
 import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInService } from '../checkin/service';
 import { DAY_CLOSES, formatMoney, isRequired, localTime, payee, swappedInto, type CheckIn } from '../checkin/model';
 import { RECORD_LINK_DAYS } from '../card/link';
+import { formatScore, parseScore } from '../checkin/score';
 import type { Logger } from '../logger';
 import { maskPhone } from '../logger';
 import type { Notifier } from '../notify/notifier';
@@ -19,6 +20,8 @@ export const HELP = `Here's what I understand:
 - Tap Done, Swap or Excuse on a card, or send "done", "swap" or "excuse" for today.
 - Walked 10,000 steps instead of the workout? Send "steps": it counts as done.
 - Missed a day? Send "paid" once you've donated what you owe.
+- Did a challenge? Send your result, like "score 142", "score plank 1:35" or "score circuit 6:40".
+- Send "cheer" to cheer your partners on, or "cheer Hari you've got this" for one of them.
 - Send "stats" for your track record: your streak, every day since the start, and how the pact is doing.
 - Ask me anything about the pact, like "summarize my week", "how did my partners do?" or "what do I owe?"
 - Send STOP to pause all messages, START to resume.`;
@@ -73,6 +76,23 @@ export class Conversation {
     const text = m.text?.trim();
     if (!text) return reply('I can only read text for now. ' + HELP);
     if (/^(help|\?|menu|commands)$/i.test(text)) return reply(HELP);
+    const score = parseScore(text);
+    if (score) {
+      const result = await this.checkIns.score(pact, member, score, m.messageId);
+      log.info({ pact: pact.id, member: member.id, score }, 'score');
+      await reply(result.reply);
+      if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
+      return;
+    }
+    const cheer = parseCheer(text, pact.members.filter((x) => x.id !== member.id));
+    if (cheer) {
+      if (!cheer.to.length) return reply(`Who should I cheer on? Send "cheer" for everyone, or "cheer" and a name: ${pact.members.filter((x) => x.id !== member.id).map((x) => x.name).join(', ') || 'nobody else is in the pact yet'}.`);
+      for (const to of cheer.to) {
+        await this.notifier.update(`cheer:${m.messageId}:${to.id}`, to, `${member.name} cheered you on 👏${cheer.message ? `: "${cheer.message}"` : ''}`);
+      }
+      log.info({ pact: pact.id, member: member.id, to: cheer.to.length }, 'cheer');
+      return reply(`👏 Sent your cheer to ${cheer.to.map((x) => x.name).join(' and ')}.`);
+    }
     if (isStatsCommand(text)) {
       log.info({ pact: pact.id, member: member.id }, 'record link sent');
       if (!this.recordLink) return reply('Your track record isn\'t available yet.');
@@ -168,8 +188,9 @@ function status(pact: Pact, m: Member, date: string, mine: CheckIn[], today: str
   const required = isRequired(pact, date, mine);
   const extra = swappedFrom ? ` (required: ${weekday(swappedFrom.date)}'s workout was swapped here)` : '';
 
-  if (c?.status === 'done') return `done${required ? '' : ' (bonus)'}${extra}`;
-  if (c?.status === 'steps') return `done by walking 10,000 steps${required ? '' : ' (bonus)'}${extra}`;
+  const scored = c?.scores?.length ? `, scored ${c.scores.map(formatScore).join(' and ')}` : '';
+  if (c?.status === 'done') return `done${required ? '' : ' (bonus)'}${scored}${extra}`;
+  if (c?.status === 'steps') return `done by walking 10,000 steps${required ? '' : ' (bonus)'}${scored}${extra}`;
   if (c?.status === 'excused') return `excused${extra}`;
   if (c?.status === 'swapped') return `swapped to ${weekday(c.swappedTo!)} ${c.swappedTo}`;
   if (c?.status === 'missed') return `missed, owes ${formatMoney(c.owed!.amount, c.owed!.currency)}${c.owed!.paidAt ? ' (paid)' : ' (unpaid)'}${extra}`;
@@ -183,4 +204,27 @@ function status(pact: Pact, m: Member, date: string, mine: CheckIn[], today: str
 /** "stats", "history", "my record", "dashboard"…: asking for the track-record page. */
 export function isStatsCommand(text: string): boolean {
   return /^(my\s+)?(stats|statistics|history|record|track record|dashboard|progress)$/.test(text.trim().toLowerCase().replace(/[.!?]+$/, '').trim());
+}
+
+/**
+ * "cheer", "cheer Hari", "cheer hari: you've got this", "kudos to Hari", "cheer you got this": who to cheer
+ * (a partner named first, else every partner) and an optional short message. Undefined if it isn't a cheer.
+ * A name that matches nobody, with no message after it, gives an empty `to`, so the reply can list names.
+ */
+export function parseCheer(text: string, partners: Member[]): { to: Member[]; message?: string } | undefined {
+  const m = /^\s*(?:(?:cheer|kudos)\b|👏+)(?:\s+(?:to|for)\b)?\s*[:,!-]?\s*(.*)$/is.exec(text.trim());
+  if (!m) return undefined;
+  const rest = m[1]!.trim();
+  if (!rest) return { to: partners };
+  const [first, ...more] = rest.split(/\s+/);
+  const name = first!.replace(/[:,!.]+$/, '').toLowerCase();
+  const named = partners.find((p) => p.name.toLowerCase() === name || p.name.toLowerCase().split(/\s+/)[0] === name);
+  const clip = (s: string) => s.replace(/^[:,!\s-]+/, '').trim().slice(0, 140);
+  if (named) {
+    const message = clip(more.join(' '));
+    return { to: [named], ...(message ? { message } : {}) };
+  }
+  // One word that isn't a partner's name: probably a mistyped name.
+  if (!more.length) return { to: [] };
+  return { to: partners, message: clip(rest) };
 }
