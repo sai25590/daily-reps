@@ -125,7 +125,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <header class="band" style="padding-bottom:0">
 <div class="wrap">
 <h1>Daily Reps: weekly goals</h1>
-<p class="lede">The same coach that keeps the workout pact on track, for the rest of your week: habits, to-dos and time to put in. You plan the week in the chat with the AI, tell it what you did in your own words, get a focus each morning and a check-in each evening, and see or change everything on a private goals page. Goals live on the workout number, in the same chat, and they're private: your partner never sees them. <b>Status, Dec 2026:</b> everything on this page is built and running. The two goal templates are written but switched off until Meta approves them, and sharing a goal with your partner is still an idea.</p>
+<p class="lede">The same coach that keeps the workout pact on track, for the rest of your week: habits, to-dos and time to put in. You plan the week in the chat with the AI, tell it what you did in your own words, get a focus each morning and a check-in each evening, and see or change everything on a private goals page. Goals live on the workout number, in the same chat, and they're private: your partner never sees them. Someone who doesn't want workouts can use the planner on its own: the owner adds them on <code>/setup/planner</code>, they text "hi", and they get everything here except the workout, plus a goals-only summary on Sunday. <b>Status, Dec 2026:</b> everything on this page is built and running. The three goal templates are written but switched off until Meta approves them, and sharing a goal with your partner is still an idea.</p>
 <nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week of goals</a><a href="#day">A day on your phone</a><a href="#where">Chat or page</a><a href="#kinds">Kinds of goal</a><a href="#when">When things happen</a><a href="#rules">Rules</a><a href="#next">Next</a><a href="roadmap.html">Roadmap</a><a href="architecture.html">Architecture</a></nav>
 <div class="top" id="flows">
 <p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
@@ -222,6 +222,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <tr><td>Morning focus</td><td>From your morning card time (say 6:30) until noon</td><td>Today's items, what's still open this week, what to report tonight, the page link</td><td>Anyone with goals this week</td></tr>
 <tr><td>Evening check-in</td><td>From 21:00 until 23:00</td><td>What's still open today: planned items not logged, daily goals not answered, feelings not rated, tasks due today</td><td>Only if something is open</td></tr>
 <tr><td>Sunday summary</td><td>Sunday from 18:00 (the workout summary)</td><td>A <b>Your goals</b> line ("4 of 7 hit; still open: …") and a nudge to send <code>plan my week</code></td><td>Your own summary only</td></tr>
+<tr><td>Sunday summary, planner only</td><td>Sunday from 18:00 until 23:00</td><td>"📊 Your week": how many goals were hit, what stayed open, and a nudge to send <code>plan my week</code></td><td>People on the planner without a pact</td></tr>
 <tr><td>Planning</td><td>Any time you send <code>plan my week</code></td><td>Monday to Saturday plans the rest of this week; Sunday plans next week. An unfinished planning chat is dropped after 36 hours</td><td>You</td></tr>
 <tr><td>Goals page link</td><td>With <code>goals</code>, after "ok", in the focus and check-in, on the track record</td><td>A fresh signed link each time</td><td>Works for 7 days</td></tr>
 </tbody></table></div>
@@ -246,7 +247,7 @@ code{font-size:.9em;overflow-wrap:anywhere}
 <div class="wrap">
 <h2>Next</h2>
 <div class="grid3">
-<div class="card"><h3>Goal templates</h3><p>Submit <code>goals_focus</code> and <code>goals_checkin</code> in WhatsApp Manager (README 1.2). Once both are Active, <code>GOALS_TEMPLATES=true</code> lets the focus and check-in reach members who haven't written in 24 hours.</p></div>
+<div class="card"><h3>Goal templates</h3><p>Submit <code>goals_focus</code>, <code>goals_checkin</code> and <code>goals_summary</code> in WhatsApp Manager (README 1.2). Once all three are Active, <code>GOALS_TEMPLATES=true</code> lets them reach people who haven't written in 24 hours.</p></div>
 <div class="card"><h3>Sharing a goal</h3><p>Share one goal with your partner: it shows on their track record and in their summary. Private stays the default.</p></div>
 <div class="card"><h3>Journal</h3><p>An idea: a short daily entry from the evening check-in, with mood, linked to the week's goals.</p></div>
 </div>

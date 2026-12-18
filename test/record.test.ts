@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerRecordPageRoutes } from '../src/api/record-page';
 import { RecordLinks, WorkoutLinks } from '../src/card/link';
 import type { Coach } from '../src/chat/coach';
-import { Conversation, HELP, isStatsCommand } from '../src/chat/conversation';
+import { Conversation, isStatsCommand } from '../src/chat/conversation';
+import { pactHelp } from '../src/chat/help';
 import type { CheckIn, CheckInStatus } from '../src/checkin/model';
 import { memberRecord } from '../src/checkin/record';
 import { CHEERS, CheckInService, cheerLine } from '../src/checkin/service';
@@ -151,7 +152,7 @@ describe('sending the link', () => {
     expect(sent[0]!.text).toContain('https://app.example/me/crew-sai');
     expect(sent[1]!.text).toContain('https://app.example/me/crew-ravi');
     expect(coach.answer).not.toHaveBeenCalled();
-    expect(HELP).toContain('"stats"');
+    expect(pactHelp(pact(), pact().members[0]!, '2026-12-09')).toContain('"stats"');
     expect(['history', 'My record.', 'dashboard', 'progress'].every(isStatsCommand)).toBe(true);
     expect(isStatsCommand('how are my stats this week')).toBe(false);
   });

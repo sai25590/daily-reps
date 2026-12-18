@@ -1,6 +1,7 @@
 import type { CheckIn } from '../checkin/model';
 import type { Goal, GoalWeek, PlanItem, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
+import type { PlannerPeople, StoredPlannerPeople } from '../planner/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import type { UsageEntry, UsageMonth } from '../usage/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
@@ -104,6 +105,11 @@ export interface Store {
   saveChat(phone: string, chat: ChatTurn[]): Promise<void>;
   /** Set or clear (undefined) the goals planning conversation. */
   savePlanning(phone: string, planning: PlanningState | undefined): Promise<void>;
+
+  /** Everyone on the weekly planner without a pact (src/planner), or undefined before the first is added. */
+  getPlannerPeople(): Promise<StoredPlannerPeople | undefined>;
+  /** Without `version`: create, 'conflict' if it exists. With it: replace only if still that version. */
+  savePlannerPeople(people: PlannerPeople, version?: string): Promise<'ok' | 'conflict' | 'missing'>;
 
   getGoalWeek(id: string): Promise<StoredGoalWeek | undefined>;
   /** Without `version`: create, 'conflict' if it exists. With it: replace only if still that version. */

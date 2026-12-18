@@ -45,8 +45,8 @@ const schema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((v) => v === 'true'),
-    // Weekly goals' morning focus and evening check-in as templates (README 1.2), so they reach members who haven't
-    // written in the last 24 hours. false (default) until both are approved in WhatsApp Manager: then they go out
+    // Weekly goals' morning focus, evening check-in and (planner-only people) Sunday summary as templates (README 1.2),
+    // so they reach people who haven't written in the last 24 hours. false (default) until all three are approved in WhatsApp Manager: then they go out
     // as text, and only inside the 24-hour window.
     GOALS_TEMPLATES: z
       .enum(['true', 'false'])
@@ -54,6 +54,7 @@ const schema = z
       .transform((v) => v === 'true'),
     GOALS_FOCUS_TEMPLATE: z.string().trim().min(1).default('goals_focus'),
     GOALS_CHECKIN_TEMPLATE: z.string().trim().min(1).default('goals_checkin'),
+    GOALS_SUMMARY_TEMPLATE: z.string().trim().min(1).default('goals_summary'),
     // The language the templates were approved in: "en" is English, "en_US" is English (US).
     TEMPLATE_LANGUAGE: z.string().trim().min(1).default('en'),
 

@@ -289,10 +289,10 @@ describe('the conversation', () => {
     expect(sent.at(-1)!.text).toContain("couldn't answer");
 
     await say('help', 'q2');
-    expect(sent.at(-1)!.text).toContain('Send "steps"');
+    expect(sent.at(-1)!.text).toContain('help pact');
 
     await conversation.handle({ messageId: 'q3', from: '15559999999', type: 'text', text: 'hi' });
-    expect(sent.at(-1)).toMatchObject({ to: '15559999999', text: expect.stringContaining("isn't in a workout pact") });
+    expect(sent.at(-1)).toMatchObject({ to: '15559999999', text: expect.stringContaining("isn't signed up for Daily Reps yet") });
     expect(coach.answer).toHaveBeenCalledTimes(1);
   });
 });
@@ -311,7 +311,7 @@ describe('replies through the outbox', () => {
     const event = { kind: 'message' as const, messageId: 'wamid.IN', from: SAI, timestamp: '1700000000', type: 'text', text: 'help' };
     await runner.submit('inbox', 'message:wamid.IN', event);
     await runner.drain();
-    expect(whatsapp.sendText).toHaveBeenCalledWith(SAI, expect.stringContaining("Here's what I understand"), undefined);
+    expect(whatsapp.sendText).toHaveBeenCalledWith(SAI, expect.stringContaining("Daily Reps helps you with two things"), undefined);
     expect(await store.getMessage('wamid.X')).toMatchObject({ template: 'text', requestId: 'reply:wamid.IN' });
     expect(whatsapp.sendTemplate).not.toHaveBeenCalled();
   });

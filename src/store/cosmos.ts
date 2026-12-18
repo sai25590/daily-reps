@@ -3,6 +3,7 @@ import type { TokenCredential } from '@azure/identity';
 import type { CheckIn } from '../checkin/model';
 import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
+import { PLANNER_PEOPLE_ID, type PlannerPeople, type StoredPlannerPeople } from '../planner/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import { addUsage, emptyUsageMonth, usageId, type UsageEntry, type UsageMonth } from '../usage/model';
 import type { Box, ChatTurn, ContactRecord, MessageRecord, PlanningState, Store, WorkItem, WorkResult } from './types';
@@ -10,8 +11,8 @@ import { applyStatus, claimable } from './types';
 
 /**
  * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts`, `plans`, `checkins` and `goals`,
- * all partitioned on /id. Model usage (src/usage) shares `plans`, as `usage:<pactId>:<YYYY-MM>` documents, so it needed
- * no new container. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
+ * all partitioned on /id. Model usage (src/usage) shares `plans`, as `usage:<pactId>:<YYYY-MM>` documents, and so do the
+ * weekly planner's people (src/planner), as one `planner:people` document, so neither needed a new container. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
   private readonly messages: Container;
@@ -216,6 +217,25 @@ export class CosmosStore implements Store {
 
   savePlanning(phone: string, planning: PlanningState | undefined): Promise<void> {
     return mutate<ContactRecord>(this.contacts, phone, { id: phone, optedOut: false }, ({ planning: _drop, ...c }) => ({ ...c, ...(planning ? { planning } : {}) }));
+  }
+
+  async getPlannerPeople(): Promise<StoredPlannerPeople | undefined> {
+    const { resource } = await this.plans.item(PLANNER_PEOPLE_ID, PLANNER_PEOPLE_ID).read<{ id: string; people: PlannerPeople['people'] } & { _etag: string }>();
+    return resource ? { people: resource.people, version: resource._etag } : undefined;
+  }
+
+  async savePlannerPeople(people: PlannerPeople, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const doc = { id: PLANNER_PEOPLE_ID, type: 'planner-people', people: people.people };
+    try {
+      if (version === undefined) await this.plans.items.create(doc);
+      else await this.plans.item(doc.id, doc.id).replace(doc, { accessCondition: { type: 'IfMatch', condition: version } });
+      return 'ok';
+    } catch (err) {
+      const code = (err as { code?: number }).code;
+      if (code === 409 || code === 412) return 'conflict';
+      if (code === 404) return 'missing';
+      throw err;
+    }
   }
 
   async getGoalWeek(id: string): Promise<StoredGoalWeek | undefined> {

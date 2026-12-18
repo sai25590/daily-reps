@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { z } from 'zod';
 import { maskPhone } from '../logger';
 import { pactInput, slug, toPact, type Pact, type StoredPact } from '../pact/model';
+import { PLANNER_PACT_ID, type PlannerPerson } from '../planner/model';
 import { requireApiKey } from './auth';
 import type { ApiDeps } from './server';
 
@@ -15,14 +16,21 @@ export function issues(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
 }
 
-/** A phone may belong to one pact only, so a message from it always maps to one pact. */
-function phoneClash(pact: Pact, others: StoredPact[]) {
+/**
+ * A phone may belong to one pact only, or be on the weekly planner (src/planner), so a message from it always maps to
+ * one person. Someone on the planner who joins a pact is removed from the planner first; a pact includes the planner.
+ */
+function phoneClash(pact: Pact, others: StoredPact[], planner: PlannerPerson[]) {
   for (const [i, m] of pact.members.entries()) {
     const other = others.find((o) => o.id !== pact.id && o.members.some((om) => om.phone === m.phone));
     if (other) return { path: `members.${i}.phone`, message: `This number is already in the pact "${other.name}"` };
+    const person = planner.find((p) => p.phone === m.phone);
+    if (person) return { path: `members.${i}.phone`, message: `This number is on the weekly planner (as ${person.name}). Remove them there first: a pact includes the planner` };
   }
   return undefined;
 }
+
+const plannerPeople = async (store: ApiDeps['store']) => (await store.getPlannerPeople())?.people ?? [];
 
 export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiDeps) {
   // The page itself holds no data: it asks for the API key and calls /api/pacts with it.
@@ -66,12 +74,13 @@ export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiD
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', issues: issues(parsed.error) });
 
     const all = await store.listPacts();
-    const base = slug(parsed.data.name) || 'pact';
+    // "planner" is the weekly planner's own group id (src/planner), so no pact may have it.
+    const base = (slug(parsed.data.name) || 'pact').replace(new RegExp(`^${PLANNER_PACT_ID}$`), `${PLANNER_PACT_ID}-pact`);
     let id = base;
     for (let n = 2; all.some((p) => p.id === id); n++) id = `${base}-${n}`;
 
     const pact = toPact(id, parsed.data);
-    const clash = phoneClash(pact, all);
+    const clash = phoneClash(pact, all, await plannerPeople(store));
     if (clash) return reply.code(409).send({ error: 'phone_in_other_pact', issues: [clash] });
     if (!(await store.createPact(pact))) return reply.code(409).send({ error: 'exists' });
 
@@ -91,7 +100,7 @@ export function registerPactRoutes(app: FastifyInstance, { config, store }: ApiD
     if (!previous) return reply.code(404).send({ error: 'not_found' });
 
     const pact = toPact(previous.id, parsed.data, previous);
-    const clash = phoneClash(pact, await store.listPacts());
+    const clash = phoneClash(pact, await store.listPacts(), await plannerPeople(store));
     if (clash) return reply.code(409).send({ error: 'phone_in_other_pact', issues: [clash] });
 
     const result = await store.replacePact(pact, version);

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderRecord } from '../src/api/record-page';
 import type { Coach } from '../src/chat/coach';
-import { Conversation, HELP } from '../src/chat/conversation';
+import { Conversation } from '../src/chat/conversation';
+import { plannerHelp } from '../src/chat/help';
 import { pactRecords } from '../src/checkin/record';
 import { CheckInService } from '../src/checkin/service';
 import { goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
@@ -121,7 +122,7 @@ describe('goal progress', () => {
       expect(isPlanCommand(t)).toBe(false);
       expect(isGoalsCommand(t)).toBe(false);
     }
-    expect(HELP).toContain('"plan my week"');
+    expect(plannerHelp(pact().members[0]!, true)).toContain('"plan my week"');
   });
 });
 
