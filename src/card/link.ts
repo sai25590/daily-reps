@@ -43,17 +43,18 @@ export class WorkoutLinks {
 
 /** How long a track-record link keeps working after the day it was sent. */
 export const RECORD_LINK_DAYS = 30;
+/** How long a goals-page link keeps working after the day it was sent. Shorter: the page can change goals. */
+export const GOALS_LINK_DAYS = 7;
 
 /**
- * Tokens for a member's track-record page (`/me/<token>`): sent when they text "stats" and with the Sunday
- * summary. A token names a pact, a member and the day it was issued, signed with a key of its own (derived
- * from API_KEY like the workout links', but never valid as one), so a link opens only that member's page.
+ * Tokens for one member's own page: a token names a pact, a member and the day it was issued, signed with a key
+ * derived from API_KEY for that `purpose` only, so a token for one page never opens another.
  */
-export class RecordLinks {
+class MemberLinks {
   private readonly key: Buffer;
 
-  constructor(apiKey: string) {
-    this.key = createHmac('sha256', apiKey).update('record-link').digest();
+  constructor(apiKey: string, purpose: string, private readonly days: number) {
+    this.key = createHmac('sha256', apiKey).update(purpose).digest();
   }
 
   private sign(body: string): string {
@@ -66,7 +67,7 @@ export class RecordLinks {
     return `${body}.${this.sign(body)}`;
   }
 
-  /** The pact and member a token names, or undefined if it's malformed, tampered with or older than RECORD_LINK_DAYS. */
+  /** The pact and member a token names, or undefined if it's malformed, tampered with or too old. */
   read(token: string, today: string): { pactId: string; memberId: string } | undefined {
     const m = /^([A-Za-z0-9_-]{1,400})\.([A-Za-z0-9_-]{22})$/.exec(token);
     if (!m) return undefined;
@@ -81,7 +82,24 @@ export class RecordLinks {
     }
     if (!Array.isArray(parts) || parts.length !== 3 || !parts.every((p) => typeof p === 'string')) return undefined;
     const [pactId, memberId, date] = parts as [string, string, string];
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || addDays(date, RECORD_LINK_DAYS) < today) return undefined;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || addDays(date, this.days) < today) return undefined;
     return { pactId, memberId };
+  }
+}
+
+/** A member's track-record page (`/me/<token>`): sent when they text "stats" and with the Sunday summary. */
+export class RecordLinks extends MemberLinks {
+  constructor(apiKey: string) {
+    super(apiKey, 'record-link', RECORD_LINK_DAYS);
+  }
+}
+
+/**
+ * A member's goals page (`/g/<token>`), where they see and change their weekly goals: sent with "goals", the
+ * morning focus, the evening check-in and from the track record.
+ */
+export class GoalLinks extends MemberLinks {
+  constructor(apiKey: string) {
+    super(apiKey, 'goals-link', GOALS_LINK_DAYS);
   }
 }

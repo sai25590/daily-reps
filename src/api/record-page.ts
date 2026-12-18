@@ -12,6 +12,8 @@ export interface RecordPageDeps {
   store: Pick<Store, 'getPact' | 'listCheckIns'>;
   /** The member's own weekly goals (src/goals). Unset: the page has no Goals section. */
   goals?: { record(pact: Pact, member: Member): Promise<GoalRecord | undefined> };
+  /** A fresh code for the member's goals page (`/g/<code>`), linked from the Goals section. */
+  goalsToken?: (pactId: string, memberId: string, today: string) => string;
   now?: () => Date;
 }
 
@@ -219,8 +221,9 @@ function scoresSection(records: MemberRecord[], meId: string): string {
 }
 
 /** The member's own goals: private, so only on their page and never their partners'. */
-function goalsSection(g: GoalRecord | undefined): string {
+function goalsSection(g: GoalRecord | undefined, goalsUrl?: string): string {
   if (!g) return '';
+  const edit = goalsUrl ? ` <a href="${esc(goalsUrl)}">See or change them</a>.` : '';
   const items = g.progress
     .map(
       (p) => `<li${p.hit ? ' class="hit"' : ''}>
@@ -237,7 +240,7 @@ function goalsSection(g: GoalRecord | undefined): string {
         .map((w) => `<tr><td>${esc(shortDate(w.weekStart))}</td><td>${w.hit} of ${w.total}</td><td>${pct(w.total ? w.hit / w.total : undefined)}</td></tr>`)
         .join('')}</tbody></table>`
     : '';
-  return `<section><h2>Your goals</h2><p class="muted" style="margin-top:-6px">Week of ${esc(shortDate(g.weekStart))}. Only you see these. Text "goals" for where you stand.</p>${now}${past}</section>`;
+  return `<section><h2>Your goals</h2><p class="muted" style="margin-top:-6px">Week of ${esc(shortDate(g.weekStart))}. Only you see these.${edit || ' Text "goals" for where you stand.'}</p>${now}${past}</section>`;
 }
 
 function people(records: MemberRecord[], meId: string): string {
@@ -258,7 +261,7 @@ function people(records: MemberRecord[], meId: string): string {
   return `<ul class="people">${items}</ul>`;
 }
 
-export function renderRecord(pact: Pact & { startsOn: string }, records: MemberRecord[], meId: string, goals?: GoalRecord) {
+export function renderRecord(pact: Pact & { startsOn: string }, records: MemberRecord[], meId: string, goals?: GoalRecord, goalsUrl?: string) {
   const me = records.find((r) => r.member.id === meId)!;
   const tiles = [
     { k: 'Current streak', v: String(me.streak), s: `Best: ${plural(me.bestStreak, 'day')}` },
@@ -275,7 +278,7 @@ export function renderRecord(pact: Pact & { startsOn: string }, records: MemberR
 <h1>${esc(me.member.name)}'s track record</h1>
 ${notYet ? `<p>The pact starts on ${esc(longDate(pact.startsOn))}. Your record fills in from then.</p>` : ''}
 <div class="tiles">${tiles}</div>
-${goalsSection(goals)}
+${goalsSection(goals, goalsUrl)}
 <section><h2>Every day</h2>${calendar(me)}</section>
 <section><h2>Week by week</h2><p class="muted" style="margin-top:-6px">Required days done. Excused and swapped days don't count either way.</p>${weeklyBars(me.weeks)}${weekTable(me)}</section>
 ${scoresSection(records, meId)}
@@ -339,6 +342,7 @@ export function registerRecordPageRoutes(app: FastifyInstance, deps: RecordPageD
       req.log.error({ err }, 'goals for the track record failed');
       return undefined;
     });
-    return send(200, renderRecord(started, pactRecords(started, checkIns, at), member.id, goals));
+    const goalsUrl = goals && deps.goalsToken ? `/g/${deps.goalsToken(pact.id, member.id, at.toISOString().slice(0, 10))}` : undefined;
+    return send(200, renderRecord(started, pactRecords(started, checkIns, at), member.id, goals, goalsUrl));
   });
 }

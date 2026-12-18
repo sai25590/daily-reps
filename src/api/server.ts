@@ -1,5 +1,5 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
-import { RecordLinks, WorkoutLinks } from '../card/link';
+import { GoalLinks, RecordLinks, WorkoutLinks } from '../card/link';
 import type { CardService } from '../card/service';
 import type { Config } from '../config';
 import { Catalog } from '../exercise/catalog';
@@ -15,6 +15,7 @@ import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
 import { registerPlanRoutes } from './plans';
 import { registerWebhookRoutes } from './webhook';
+import { registerGoalsPageRoutes } from './goals-page';
 import { registerRecordPageRoutes } from './record-page';
 import { registerWorkoutPageRoutes } from './workout-page';
 import type { GoalService } from '../goals/service';
@@ -32,8 +33,11 @@ export interface ApiDeps {
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
-  /** Weekly goals (src/goals): the morning focus on each tick and the Goals section of the track record. */
-  goals?: Pick<GoalService, 'sendFocus' | 'record'>;
+  /**
+   * Weekly goals (src/goals): the morning focus and evening check-in on each tick, the Goals section of the track
+   * record, and the goals page (/g/<code>).
+   */
+  goals?: Pick<GoalService, 'sendFocus' | 'sendCheckIn' | 'record' | 'view' | 'saveFromPage'>;
   /** The exercise library, for the workout page's animations and the setup page's exercise suggestions. Default: empty. */
   catalog?: Catalog;
   logger: Logger;
@@ -66,6 +70,12 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
   registerWorkoutPageRoutes(app, { links: new WorkoutLinks(deps.config.API_KEY), catalog: deps.catalog ?? Catalog.empty, store: deps.store });
-  registerRecordPageRoutes(app, { links: new RecordLinks(deps.config.API_KEY), store: deps.store, ...(deps.goals ? { goals: deps.goals } : {}) });
+  const goalLinks = new GoalLinks(deps.config.API_KEY);
+  registerRecordPageRoutes(app, {
+    links: new RecordLinks(deps.config.API_KEY),
+    store: deps.store,
+    ...(deps.goals ? { goals: deps.goals, goalsToken: (pactId: string, memberId: string, today: string) => goalLinks.token(pactId, memberId, today) } : {}),
+  });
+  if (deps.goals) registerGoalsPageRoutes(app, { links: goalLinks, store: deps.store, goals: deps.goals });
   return app;
 }

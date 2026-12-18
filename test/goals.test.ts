@@ -6,7 +6,7 @@ import { pactRecords } from '../src/checkin/record';
 import { CheckInService } from '../src/checkin/service';
 import { goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
 import { GptGoalPlanner, type GoalPlanner, type IntakeResult, type PlanResult } from '../src/goals/planner';
-import { focusText, GoalService, isGoalsCommand, isPlanCommand } from '../src/goals/service';
+import { focusText, GoalService, isGoalsCommand, isPlanCommand, type GoalMessaging } from '../src/goals/service';
 import { Notifier } from '../src/notify/notifier';
 import { DEFAULT_WEEK, type Pact } from '../src/pact/model';
 import { MemoryStore } from '../src/store/memory';
@@ -58,9 +58,10 @@ function fakePlanner(plans: PlanResult[] = [], intakes: IntakeResult[] = []) {
   };
 }
 
-async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boolean } = {}) {
+async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boolean; messaging?: GoalMessaging } = {}) {
   const store = new MemoryStore(() => at);
   await store.createPact(pact());
+  if (opts.inWindow ?? true) for (const phone of [SAI, RAVI]) await store.recordInbound(phone, new Date(at.getTime() - 3600_000).toISOString());
   const sent: OutboundNotification[] = [];
   const enqueue = async (id: string, n: OutboundNotification) => {
     if (!(await store.addWork('outbox', id, n))) return false;
@@ -69,13 +70,13 @@ async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boole
   };
   const notifier = new Notifier(store, enqueue, TEMPLATES, () => at);
   const coach = { configured: true, answer: vi.fn<Coach['answer']>(async () => 'coach says hi') };
-  const goals = new GoalService(store, planner, enqueue, async () => opts.inWindow ?? true, silentLogger, () => at);
+  const goals = new GoalService(store, planner, notifier, silentLogger, () => at, opts.messaging);
   const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals);
   const say = async (text: string, id: string, from = SAI) => {
     await conversation.handle({ messageId: id, from, type: 'text', text });
     return sent.find((s) => s.requestId === `reply:${id}`)?.text;
   };
-  return { store, sent, coach, goals, planner, conversation, say };
+  return { store, sent, coach, goals, planner, conversation, say, notifier };
 }
 
 describe('goal progress', () => {
@@ -179,7 +180,7 @@ describe('logging goals by text', () => {
         reply: 'Logged 4 puzzles and the call. Puzzles 4/10',
       },
     ]);
-    const { say, store, coach } = await setup(pst('2026-12-16', '20:00'), planner);
+    const { say, store, coach, notifier } = await setup(pst('2026-12-16', '20:00'), planner);
     await store.saveGoalWeek(goalWeek());
     expect(await say('did 4 puzzles and called mom', 'm1')).toBe('Logged 4 puzzles and the call. Puzzles 4/10');
     const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!;
@@ -187,7 +188,7 @@ describe('logging goals by text', () => {
     expect(coach.answer).not.toHaveBeenCalled();
 
     // The same message again (a webhook retry): nothing is logged twice, and the planner isn't asked.
-    const again = new GoalService(store, planner, async () => true, async () => true, silentLogger, () => pst('2026-12-16', '20:01'));
+    const again = new GoalService(store, planner, notifier, silentLogger, () => pst('2026-12-16', '20:01'));
     expect(await again.handle(pact(), pact().members[0]!, 'did 4 puzzles and called mom', 'm1')).toContain('logged already');
     expect(planner.intake).toHaveBeenCalledTimes(1);
   });

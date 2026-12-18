@@ -2,7 +2,7 @@ import './telemetry'; // keep first
 import OpenAI from 'openai';
 import { DefaultAzureCredential, getBearerTokenProvider } from '@azure/identity';
 import { buildServer } from './api/server';
-import { RecordLinks, WorkoutLinks } from './card/link';
+import { GoalLinks, RecordLinks, WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
 import { Catalog } from './exercise/catalog';
 import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
@@ -70,12 +70,18 @@ async function main() {
   const base = publicUrl(config);
   const recordToken = (pact: Pact, member: Member, today: string) => recordLinks.token(pact.id, member.id, today);
   // Weekly goals beyond the workout, planned and logged in the same chat (src/goals).
+  // Goals pages (/g/<code>): linked from "goals", the morning focus and the evening check-in.
+  const goalLinks = new GoalLinks(config.API_KEY);
   const goals = new GoalService(
     store,
     openai ? new GptGoalPlanner(openai, config.PLANNER_MODEL) : unconfiguredGoalPlanner,
-    enqueue,
-    (member) => notifier.inWindow(member),
+    notifier,
     logger,
+    undefined,
+    {
+      ...(config.GOALS_TEMPLATES ? { templates: { focus: config.GOALS_FOCUS_TEMPLATE, checkIn: config.GOALS_CHECKIN_TEMPLATE } } : {}),
+      link: { token: (pact, member, today) => goalLinks.token(pact.id, member.id, today), base },
+    },
   );
   conversation = new Conversation(
     store,
@@ -88,7 +94,7 @@ async function main() {
     (pact, member) => `${base}/me/${recordToken(pact, member, localDate(new Date(), member.timeZone))}`,
     goals,
   );
-  const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON });
+  const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON }, goals);
 
   const catalog = Catalog.load();
   const planner = openai ? new GptPlanner(openai, config.PLANNER_MODEL, catalog) : unconfiguredPlanner;
