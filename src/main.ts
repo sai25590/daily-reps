@@ -20,6 +20,7 @@ import { CosmosStore } from './store/cosmos';
 import { GptPlanner, unconfiguredPlanner } from './plan/planner';
 import { PlanService } from './plan/service';
 import { MemoryStore } from './store/memory';
+import { StoreUsageMeter } from './usage/meter';
 import type { Store } from './store/types';
 import { WhatsAppClient } from './whatsapp/client';
 import type { OutboundNotification } from './whatsapp/types';
@@ -43,7 +44,9 @@ async function main() {
     accessToken: config.WHATSAPP_ACCESS_TOKEN,
   });
   const openai = createOpenAI(config);
-  const coach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL) : unconfiguredCoach;
+  // Counts every model call's tokens, per member and pact (src/usage, README 3.8).
+  const meter = new StoreUsageMeter(store, logger);
+  const coach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL, meter) : unconfiguredCoach;
   // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
   let conversation: Conversation | undefined;
   let todoConversation: TodoConversation | undefined;
@@ -74,7 +77,7 @@ async function main() {
   const goalLinks = new GoalLinks(config.API_KEY);
   const goals = new GoalService(
     store,
-    openai ? new GptGoalPlanner(openai, config.PLANNER_MODEL) : unconfiguredGoalPlanner,
+    openai ? new GptGoalPlanner(openai, config.PLANNER_MODEL, meter) : unconfiguredGoalPlanner,
     notifier,
     logger,
     undefined,
@@ -97,7 +100,7 @@ async function main() {
   const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON }, goals);
 
   const catalog = Catalog.load();
-  const planner = openai ? new GptPlanner(openai, config.PLANNER_MODEL, catalog) : unconfiguredPlanner;
+  const planner = openai ? new GptPlanner(openai, config.PLANNER_MODEL, catalog, meter) : unconfiguredPlanner;
   const plans = new PlanService(store, planner, logger, undefined, catalog);
 
   const cards = new CardService(

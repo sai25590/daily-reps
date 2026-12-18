@@ -122,7 +122,7 @@ export class Conversation {
     const question = text.slice(0, 1000);
     let answer: string;
     try {
-      answer = await this.coach.answer({ question, facts: await this.facts(pact, member), history });
+      answer = await this.coach.answer({ question, facts: await this.facts(pact, member), history, owner: { pactId: pact.id, memberId: member.id } });
       log.info({ pact: pact.id, member: member.id, chars: answer.length, history: history.length }, 'coach answered');
       const at = this.now().toISOString();
       const turns: ChatTurn[] = [...history, { role: 'user', text: question, at }, { role: 'assistant', text: answer.slice(0, 2000), at }];

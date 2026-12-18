@@ -4,12 +4,14 @@ import type { CheckIn } from '../checkin/model';
 import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
+import { addUsage, emptyUsageMonth, usageId, type UsageEntry, type UsageMonth } from '../usage/model';
 import type { Box, ChatTurn, ContactRecord, MessageRecord, PlanningState, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
 /**
  * Cosmos DB (NoSQL) store using Entra ID auth. Containers `messages`, `contacts`, `inbox`, `outbox`, `pacts`, `plans`, `checkins` and `goals`,
- * all partitioned on /id. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
+ * all partitioned on /id. Model usage (src/usage) shares `plans`, as `usage:<pactId>:<YYYY-MM>` documents, so it needed
+ * no new container. Writes use read-modify-write with ETag checks so concurrent writers don't clobber each other.
  */
 export class CosmosStore implements Store {
   private readonly messages: Container;
@@ -274,6 +276,19 @@ export class CosmosStore implements Store {
       })
       .fetchAll();
     return resources.map(clean);
+  }
+
+  addUsage(e: UsageEntry): Promise<void> {
+    const month = e.at.slice(0, 7);
+    // Every member of a pact writes the same document: mutate retries on a concurrent write.
+    return mutate<UsageMonth>(this.plans, usageId(e.owner.pactId, month), emptyUsageMonth(e.owner.pactId, month), (u) => addUsage(u, e));
+  }
+
+  async getUsage(pactId: string, month: string): Promise<UsageMonth | undefined> {
+    const { resource } = await this.plans.item(usageId(pactId, month), usageId(pactId, month)).read<UsageMonth & { _etag: string }>();
+    if (!resource) return undefined;
+    const { version: _v, ...usage } = fromCosmos(resource);
+    return usage;
   }
 }
 

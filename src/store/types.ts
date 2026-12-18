@@ -2,6 +2,7 @@ import type { CheckIn } from '../checkin/model';
 import type { Goal, GoalWeek, PlanItem, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
+import type { UsageEntry, UsageMonth } from '../usage/model';
 import type { DeliveryStatus, MessageStatus } from '../whatsapp/types';
 
 export interface MessageRecord {
@@ -116,6 +117,11 @@ export interface Store {
   listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]>;
   /** Every miss in a pact that isn't paid yet, oldest first. */
   listOwed(pactId: string): Promise<CheckIn[]>;
+
+  /** Add one model call to its pact's month (src/usage). */
+  addUsage(e: UsageEntry): Promise<void>;
+  /** A pact's model use in one UTC month (YYYY-MM), or undefined if nothing was used. */
+  getUsage(pactId: string, month: string): Promise<UsageMonth | undefined>;
 }
 
 /** Shared claim rule: pending, and either never tried or idle since `staleBefore`. */
