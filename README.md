@@ -15,7 +15,36 @@ member's phone ──GET /w/<code>, /me/<code>, /g/<code>──► app: the Show
 - **A scheduled job** (an Azure Container Apps Job) runs every 15 minutes. It starts a container from the same image, calls `POST /internal/tick` on the app and exits. The app then retries pending items, puts the morning cards that are due in the outbox, and writes any week plan that's missing. After 5 failed attempts, or one permanent error such as an unknown template, an item is marked *failed* and logged.
 - Locally, an in-memory store needs no Azure resources.
 
-For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), plus every Azure resource and what the app does for a pact, open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) shows the workout pact: what's built and what's still an idea. [docs/cicd.html](docs/cicd.html) explains the deploy pipeline.
+For an animated walkthrough of the architecture (sending, statuses, STOP, retries, failures, duplicates), plus every Azure resource and what the app does for a pact, open [docs/architecture.html](docs/architecture.html) in a browser. [docs/roadmap.html](docs/roadmap.html) shows the workout pact: what's built and what's still an idea. [docs/goals.html](docs/goals.html) walks through weekly goals: planning, logging, the morning focus and evening check-in, the goals page and the Sunday summary, animated, with a sample week. [docs/cicd.html](docs/cicd.html) explains the deploy pipeline.
+
+## Contents
+
+- [1. Meta setup (one time)](#1-meta-setup-one-time)
+  - [1.1 The morning card template](#11-the-morning-card-template)
+  - [1.2 The other templates](#12-the-other-templates)
+  - [1.3 A second number for the daily to-do list (optional)](#13-a-second-number-for-the-daily-to-do-list-optional)
+- [2. Run locally](#2-run-locally)
+  - [2.1 Create `.env`](#21-create-env)
+  - [2.2 Start the server and send a test message](#22-start-the-server-and-send-a-test-message)
+  - [2.3 Receive webhooks (replies, delivery statuses)](#23-receive-webhooks-replies-delivery-statuses)
+  - [Troubleshooting](#troubleshooting)
+  - [2.4 Set up a pact (the setup page)](#24-set-up-a-pact-the-setup-page)
+    - [Every week changes on its own](#weekly-plans) · [Morning cards](#morning-cards) · [Check-ins](#check-ins) · [Misses and the ledger](#misses-and-the-ledger) · [Evening reminder](#evening-reminder) · [Weekly summary](#weekly-summary)
+    - [Challenge scores](#challenge-scores) · [Streaks](#streaks) · [Cheers](#cheers) · [Track record](#track-record) · [**Weekly goals**](#weekly-goals) · [Questions](#questions)
+    - [Setup page API](#setup-api) · [Member pages: Show me how, track record, goals](#member-pages)
+  - [2.5 Tests](#25-tests)
+- [3. Deploy to Azure](#3-deploy-to-azure)
+  - [3.1 Tools and sign-in (once)](#31-tools-and-sign-in-once)
+  - [3.2 Create the azd environment (once)](#32-create-the-azd-environment-once)
+  - [3.3 Preview, then deploy](#33-preview-then-deploy)
+  - [3.4 Point Meta at Azure](#34-point-meta-at-azure)
+  - [3.5 Where to see the logs](#35-where-to-see-the-logs)
+  - [3.6 The AI planner (Azure OpenAI)](#36-the-ai-planner-azure-openai)
+  - [3.7 Exercise animations (the exercise library)](#37-exercise-animations-the-exercise-library)
+  - [3.8 What the AI costs, per member](#38-what-the-ai-costs-per-member)
+- [4. CI/CD (GitHub Actions)](#4-cicd-github-actions)
+- [Layout](#layout)
+- [Notes and best practices built in](#notes-and-best-practices-built-in)
 
 ## 1. Meta setup (one time)
 
@@ -305,9 +334,9 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
    - Change any title, minutes, exercise, note or **Calm your mind** practice (2–3 minutes of breathing or a pause after the workout, shown on the Show me how page), add or remove exercises, then **Save this week**. The week is then marked *edited by hand*.
    - Without the planner set up (3.6), **Write it by hand** starts an empty week.
 
-**Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. The planner is shown the last 3 weeks and told to vary from them and build on them (3.6). A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
+<a id="weekly-plans"></a>**Every week changes on its own.** Each tick (every 15 minutes in Azure) the app checks every pact: if this week has no plan it writes one, and from Saturday (2 days before the week starts, in the first member's time zone) it writes next week's. The planner is shown the last 3 weeks and told to vary from them and build on them (3.6). A week that already exists, generated or edited, is never overwritten by the tick. Locally nothing calls the tick; use the buttons, or call `/internal/tick` yourself (Troubleshooting above).
 
-**Morning cards.** Each tick checks every pact with a start date. A member whose card time has passed today, in their own time zone, gets that day's card from the week's plan. The card goes out within 15 minutes of the time set (the tick runs every 15 minutes). Each card has an id made of the pact, the member and the date, so it goes out once however many ticks see it. Details:
+<a id="morning-cards"></a>**Morning cards.** Each tick checks every pact with a start date. A member whose card time has passed today, in their own time zone, gets that day's card from the week's plan. The card goes out within 15 minutes of the time set (the tick runs every 15 minutes). Each card has an id made of the pact, the member and the date, so it goes out once however many ticks see it. Details:
 - **Which week:** the plan for the week the member's own date falls in. With members in the US and India, Monday morning in India still reads Monday from the new week's plan.
 - **Optional days** get a card only if the plan has exercises on them.
 - **No plan yet** (the planner failed and nobody wrote the week): the card waits, and the log says `no plan for this week yet`. It goes out at the next tick after a plan exists.
@@ -317,7 +346,7 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **Swapped here:** on the optional day a member moved a workout to, their card carries that workout, as *your swapped workout day*.
 - Locally nothing calls the tick: send a test card, or call `/internal/tick` yourself (Troubleshooting above).
 
-**Check-ins.** A tap on a card or reminder button, or the word `done`, `steps`, `swap` or `excuse` sent as a message (meaning today), is recorded in Cosmos DB (`checkins`, one item per member and day) and answered at once:
+<a id="check-ins"></a>**Check-ins.** A tap on a card or reminder button, or the word `done`, `steps`, `swap` or `excuse` sent as a message (meaning today), is recorded in Cosmos DB (`checkins`, one item per member and day) and answered at once:
 - **Done** logs the day and says how many required days of the week are done. On an optional day it's logged as a bonus. The reply adds one encouraging line taken from the member's own record (a streak milestone, their first workout, a full week, a workout milestone such as the 25th, being first in the pact today, their workout count or done rate, or else a short rotating cheer), then the link to their track record (below) so they can see it updated. Steps, a challenge score and a Done on a day already done end with the link too.
 - **Steps** (the **Walked 10k** button on the card or the reminder, or "steps", "10k steps", "walked 10k", "I walked 10,000 steps") means 10,000 steps of walking instead of the workout. It counts as done on any day. It's on trust, like Done.
 - **Swap** moves a required day's workout to the next optional day of the same week that hasn't passed and isn't taken by another swap. That day then counts as required, and its card carries the workout. With no optional day left, the answer says so and nothing changes.
@@ -326,21 +355,21 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **A day stays open until 09:00 the next morning** (the member's time), so yesterday's card can still be tapped first thing. After that the day is closed and can't be changed.
 - **Partners** hear about each change ("📣 Sai finished Wednesday ✅"): as text if they messaged the number in the last 24 hours, else with the `partner_update` template (1.2).
 
-**Misses and the ledger.** When a day closes, a required day (or an optional day a workout was swapped to) with nothing logged becomes a **miss**. It's recorded with an IOU: the member's stake, owed to the charity their partner picked. Each member names "the charity their partner donates to", and a member's partner is the next member in the list, so with two members each pays to the charity the other one picked. Everyone in the pact is told. Days before the start date, and days whose week had no plan (so no card went out), are never misses. The app never touches money: the member donates themselves, then sends **`paid`**, which marks all their unpaid misses as paid and tells the others. The coach answers "what do I owe?", and the weekly summary lists what's still unpaid.
+<a id="misses-and-the-ledger"></a>**Misses and the ledger.** When a day closes, a required day (or an optional day a workout was swapped to) with nothing logged becomes a **miss**. It's recorded with an IOU: the member's stake, owed to the charity their partner picked. Each member names "the charity their partner donates to", and a member's partner is the next member in the list, so with two members each pays to the charity the other one picked. Everyone in the pact is told. Days before the start date, and days whose week had no plan (so no card went out), are never misses. The app never touches money: the member donates themselves, then sends **`paid`**, which marks all their unpaid misses as paid and tells the others. The coach answers "what do I owe?", and the weekly summary lists what's still unpaid.
 
-**Evening reminder.** From 20:00 (member's time), on a required day with nothing logged yet, the member gets one reminder with **Done**, **Walked 10k** and **Excuse** buttons. Not sent after 23:00. Inside the 24-hour window it's a message with reply buttons; a tap comes back like a card button.
+<a id="evening-reminder"></a>**Evening reminder.** From 20:00 (member's time), on a required day with nothing logged yet, the member gets one reminder with **Done**, **Walked 10k** and **Excuse** buttons. Not sent after 23:00. Inside the 24-hour window it's a message with reply buttons; a tap comes back like a card button.
 
-**Weekly summary.** On Sunday from 18:00, each member gets the week (done, steps, excused and missed per member, and what's unpaid), next week's plan, one title per day, and a link to their track record (below). Not sent after 23:00.
+<a id="weekly-summary"></a>**Weekly summary.** On Sunday from 18:00, each member gets the week (done, steps, excused and missed per member, and what's unpaid), next week's plan, one title per day, and a link to their track record (below). Not sent after 23:00.
 
-**Challenge scores.** After a challenge, a member texts their result: `score 142` (reps), `score plank 1:35` or `score 95s` (time), `score circuit 6:40`, `score 40 push-ups`, `score 12 points`. It goes on that day's check-in, or on yesterday's when yesterday was the challenge and is still open (scored the next morning before 09:00), and it marks the day done if it wasn't. A day keeps one score of each kind, so a checkpoint can have both `score 32 push-ups` and `score plank 1:40`; sending the same kind again replaces it. The reply says whether it's a new personal best, and the partners are told. For time, a hold (plank, wall sit, hang) counts the longest as best and anything else the fastest. Scores show on the track-record page, the coach sees them, and the planner is given them (3.6).
+<a id="challenge-scores"></a>**Challenge scores.** After a challenge, a member texts their result: `score 142` (reps), `score plank 1:35` or `score 95s` (time), `score circuit 6:40`, `score 40 push-ups`, `score 12 points`. It goes on that day's check-in, or on yesterday's when yesterday was the challenge and is still open (scored the next morning before 09:00), and it marks the day done if it wasn't. A day keeps one score of each kind, so a checkpoint can have both `score 32 push-ups` and `score plank 1:40`; sending the same kind again replaces it. The reply says whether it's a new personal best, and the partners are told. For time, a hold (plank, wall sit, hang) counts the longest as best and anything else the fastest. Scores show on the track-record page, the coach sees them, and the planner is given them (3.6).
 
-**Streaks.** When a done day makes a member's streak (required days done in a row, as on the track-record page) reach 7, 14, 21, 30, 50, 75, 100 days and so on, or beat their longest streak from 5 days on, their reply says so and the partners' update carries it ("Sai finished Sunday ✅, and is on a 7-day streak 🔥").
+<a id="streaks"></a>**Streaks.** When a done day makes a member's streak (required days done in a row, as on the track-record page) reach 7, 14, 21, 30, 50, 75, 100 days and so on, or beat their longest streak from 5 days on, their reply says so and the partners' update carries it ("Sai finished Sunday ✅, and is on a 7-day streak 🔥").
 
-**Cheers.** `cheer` sends every partner a "Sai cheered you on 👏"; `cheer Hari` sends it to one, and `cheer Hari you've got this` adds a message (up to 140 characters). `kudos` and 👏 work too. It goes like a pact update: plain text inside the partner's 24-hour window, the `partner_update` template outside it, so it needs no new template.
+<a id="cheers"></a>**Cheers.** `cheer` sends every partner a "Sai cheered you on 👏"; `cheer Hari` sends it to one, and `cheer Hari you've got this` adds a message (up to 140 characters). `kudos` and 👏 work too. It goes like a pact update: plain text inside the partner's 24-hour window, the `partner_update` template outside it, so it needs no new template.
 
-**Track record.** Texting `stats` (or `history`, `my record`, `dashboard`, `progress`) gets the member a private link to their track-record page; every Done, Steps and score reply and the Sunday summary carry one too. The page shows their current and best streak (required days done in a row; excused, swapped and optional days don't break it), their done rate (required days done, of those done or missed), every workout including bonus ones on optional days, and what's unpaid; a calendar of every day since the pact started, one square per day with a symbol for done, 10k steps, bonus, missed, excused and swapped; a bar per week; each member's rate, streak and last 14 days side by side; and, once anyone has texted a score, their personal bests and a table of every challenge with everyone's result. The link names the pact and member and is signed (like the Show me how links), so nobody can open someone else's page by changing it. It works for 30 days. A member who has set weekly goals (below) also sees a **Your goals** section near the top: this week's progress on each goal and, for earlier weeks, how many goals were hit. Only that member's own page shows it.
+<a id="track-record"></a>**Track record.** Texting `stats` (or `history`, `my record`, `dashboard`, `progress`) gets the member a private link to their track-record page; every Done, Steps and score reply and the Sunday summary carry one too. The page shows their current and best streak (required days done in a row; excused, swapped and optional days don't break it), their done rate (required days done, of those done or missed), every workout including bonus ones on optional days, and what's unpaid; a calendar of every day since the pact started, one square per day with a symbol for done, 10k steps, bonus, missed, excused and swapped; a bar per week; each member's rate, streak and last 14 days side by side; and, once anyone has texted a score, their personal bests and a table of every challenge with everyone's result. The link names the pact and member and is signed (like the Show me how links), so nobody can open someone else's page by changing it. It works for 30 days. A member who has set weekly goals (below) also sees a **Your goals** section near the top: this week's progress on each goal and, for earlier weeks, how many goals were hit. Only that member's own page shows it.
 
-**Weekly goals.** Beyond the workout, each member can keep private goals for the week in the same chat: habits, to-dos and time to put in. For example: 10 chess puzzles, a chess lesson with my son, 3 hours of interview study, swimming and tennis classes, finish the office project, good sleep, the workout every day, call my parents every other day, stay calm.
+<a id="weekly-goals"></a>**Weekly goals.** Beyond the workout, each member can keep private goals for the week in the same chat: habits, to-dos and time to put in. [docs/goals.html](docs/goals.html) shows all of this animated, step by step. For example: 10 chess puzzles, a chess lesson with my son, 3 hours of interview study, swimming and tennis classes, finish the office project, good sleep, the workout every day, call my parents every other day, stay calm.
 - **Planning.** The member sends `plan my week` (or `plan`, `set goals`). From Monday to Saturday that plans the rest of this week; on Sunday it plans next week. They list their goals in their own words, or send `same` for last week's. The AI asks a few questions if it needs them, such as which days the classes are or when the project is due. Then it replies with the week laid out day by day. `ok` saves it; anything else changes the proposal; `cancel` stops. Check-ins like `done` still work in the middle of planning. Sending `plan my week` mid-week re-plans only the days still ahead.
 - **Kinds of goal:**
   - **count:** "10 puzzles"
@@ -368,13 +397,13 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
 - **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
 
-**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+<a id="questions"></a>**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
 
 Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
 
 With the in-memory store, pacts and plans are gone when the server restarts. In Azure they're kept in Cosmos DB (containers `pacts`, `plans`, `checkins` and `goals`); open `<API_URL>/setup` (`azd env get-value API_URL`) and use the same API key as in 3.4.
 
-The page only calls the JSON endpoints below, so you can also script them. All need `x-api-key`:
+<a id="setup-api"></a>The page only calls the JSON endpoints below, so you can also script them. All need `x-api-key`:
 
 | Method and path | What it does |
 |---|---|
@@ -390,7 +419,7 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
 | `GET /api/usage` | What the AI cost this month, per pact and member (3.8). `?month=YYYY-MM` for another month (UTC); `400` if it isn't one |
 
-Two pages need no key; the signed code in the address is the key, and a wrong or expired one gets a page saying the link has expired:
+<a id="member-pages"></a>Two pages need no key; the signed code in the address is the key, and a wrong or expired one gets a page saying the link has expired:
 
 - `GET /w/<code>`: the **Show me how** page a card links to (1.1). Works for 14 days.
 - `GET /me/<code>`: a member's **track record** (2.4), sent when they text `stats`, after each Done, Steps or score, and with the Sunday summary. Works for 30 days.
