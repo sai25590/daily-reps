@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Reps: weekly goals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap">
+<style>
+/* VOICE plain and exact, for the owner: how weekly goals work, end to end
+   IDEA the roadmap's route map, now carrying goals: planning, logging, the morning focus, the evening check-in, the goals page, the Sunday summary
+   PICTURE the system map animated per flow, then a goals board that fills day by day, then the chat and the goals page side by side
+   COLOUR aluminium ground, black ink, steel blue for what you send, orange for the moving message
+   TYPE Geist 700 for titles and figures, Geist 400 for text
+   LAYOUT same as docs/roadmap.html; phone: map scrolls and follows, the board scrolls sideways */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#ececee);--mute:light-dark(#5b5f66,#a3a7ae);--panel:light-dark(#f6f6f7,#1d1f22);--edge:light-dark(#c9cbd0,#33363b);--z1:light-dark(#e1e3e6,#191b1e);--z2:light-dark(#d8dde4,#1b2129);--z3:light-dark(#e2dfe6,#201d24);--in:light-dark(#2a62c9,#79a8ff);--hot:#ff4f00;--good:light-dark(#0a8a1f,#3ccf58)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:700;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+h3{font-size:18px;margin:0 0 8px}
+p{margin:0 0 12px;max-width:72ch}
+a{color:inherit}
+.lede{color:var(--mute);font-size:17px;margin-top:12px}
+.links{display:flex;gap:6px 20px;font-size:15px;padding:14px 0 0;overflow-x:auto;white-space:nowrap}
+.links a{flex:none;color:var(--mute)}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:16px 32px;margin:22px 0 4px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.figwrap{overflow-x:auto;border-top:3px solid var(--ink);background:var(--panel);margin-top:16px}
+.fig{position:relative;height:520px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:Geist,system-ui,sans-serif;fill:var(--ink)}
+.play{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:24px;margin-top:20px}
+.now{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:18px 20px;align-self:start}
+.count{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.count small{font-size:17px;color:var(--mute);font-weight:500}
+.now h3{margin:10px 0 6px;font-size:19px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px;padding:9px 10px;border-radius:8px;cursor:pointer;color:var(--mute)}
+ol.steps li::before{content:counter(s);font-weight:700;font-variant-numeric:tabular-nums}
+ol.steps li.on{background:var(--panel);color:var(--ink);box-shadow:inset 3px 0 0 var(--hot)}
+ol.steps li b{color:var(--ink);font-weight:500}
+.note{font-size:14px;color:var(--mute);margin-top:10px}
+.alt{background:var(--panel)}
+.alt .wc,.alt .card,.alt .phone{background:var(--bg)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--edge);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:700}
+code{font-size:.9em;overflow-wrap:anywhere}
+/* goals board */
+.board{display:grid;grid-template-columns:11em repeat(7,minmax(74px,1fr)) 8em;gap:6px;margin-top:8px;min-width:880px}
+.wh{padding:4px 6px;border-radius:8px;cursor:pointer}
+.wh b{display:block}
+.wh span{display:block;font-size:13px;color:var(--mute);line-height:1.3}
+.wl{align-self:center;line-height:1.25}
+.wl b{display:block}
+.wl span{font-size:13px;color:var(--mute)}
+.wc{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:6px 8px;min-height:46px;font-size:14px;font-weight:700;line-height:1.25;transition:background .4s,border-color .4s,color .4s}
+.wc.plan{border-style:dashed;color:var(--mute);font-weight:400}
+.wc.empty{background:transparent;border-color:transparent}
+.wc.done{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wc.part{border:2px solid var(--in);color:var(--in)}
+.wc.no{border:2px dashed var(--hot);color:var(--hot)}
+.wc.rest{color:var(--mute);font-weight:400}
+.tot{align-self:center;font-weight:700;font-variant-numeric:tabular-nums;font-size:15px;line-height:1.25}
+.tot.hit{color:var(--good)}
+.tot span{display:block;font-size:12px;color:var(--mute);font-weight:400}
+.cur{outline:3px solid var(--hot);outline-offset:1px}
+.wfoot{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;margin-top:18px;align-items:start}
+.ledger{border-top:3px solid var(--ink);padding-top:10px}
+.ledger .big{font-size:clamp(28px,4vw,40px);font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);margin-top:12px}
+.key i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px;border:1px solid var(--edge)}
+/* phones */
+.phones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;max-width:960px}
+.phone{border:2px solid var(--ink);border-radius:28px;padding:14px 14px 18px;background:var(--panel);min-height:640px;display:flex;flex-direction:column}
+.ph-h{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--edge);padding:4px 6px 10px;margin-bottom:6px}
+.ph-h b{color:var(--ink)}
+.msg{max-width:92%;padding:8px 12px;border-radius:12px;margin:6px 0;font-size:14px;line-height:1.4;transition:opacity .45s,transform .45s;white-space:pre-line}
+.msg.svc{background:var(--bg);border:1px solid var(--edge);align-self:flex-start}
+.msg.me{background:var(--ink);color:var(--bg);align-self:flex-end}
+.msg time{display:block;font-size:12px;opacity:.7;margin-top:4px}
+.msg.off{opacity:0;transform:translateY(8px)}
+.msg u{color:var(--in);text-decoration:underline}
+.pg h4{margin:4px 6px 2px;font-size:20px}
+.pg .sub{margin:0 6px 8px;font-size:13px;color:var(--mute)}
+.pg .box{border:1px solid var(--edge);border-radius:12px;padding:10px 12px;margin:6px 0;background:var(--bg)}
+.pg .box>b{display:block;font-size:14px;margin-bottom:4px}
+.g{padding:6px 0;border-top:1px solid var(--edge);transition:background .5s}
+.g:first-of-type{border-top:0}
+.g .r{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.g .r span:last-child{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:7px;border-radius:4px;background:var(--z1);margin-top:4px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--in);transition:width .6s}
+.g.hit .bar i{background:var(--good)}
+.g.flash{background:color-mix(in srgb,var(--hot) 14%,transparent)}
+.chip{display:inline-block;border:1px solid var(--edge);border-radius:6px;padding:2px 8px;font-size:12px;margin:2px 2px 0 0;color:var(--in);background:var(--panel)}
+/* cards */
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:18px 20px}
+.card p{font-size:15px;margin:0}
+.card.first{border:2px solid var(--ink)}
+.card ul{margin:0;padding-left:18px}
+.card li{margin-bottom:8px}
+@media(max-width:960px){.grid3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.play,.wfoot{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.phones{grid-template-columns:minmax(0,1fr)}.phone{min-height:0}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--edge)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-weight:400}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band" style="padding-bottom:0">
+<div class="wrap">
+<h1>Daily Reps: weekly goals</h1>
+<p class="lede">The same coach that keeps the workout pact on track, for the rest of your week: habits, to-dos and time to put in. You plan the week in the chat with the AI, tell it what you did in your own words, get a focus each morning and a check-in each evening, and see or change everything on a private goals page. Goals live on the workout number, in the same chat, and they're private: your partner never sees them. <b>Status, Dec 2026:</b> everything on this page is built and running. The two goal templates are written but switched off until Meta approves them, and sharing a goal with your partner is still an idea.</p>
+<nav class="links" aria-label="Sections"><a href="#flows">Flows</a><a href="#week">A week of goals</a><a href="#day">A day on your phone</a><a href="#where">Chat or page</a><a href="#kinds">Kinds of goal</a><a href="#when">When things happen</a><a href="#rules">Rules</a><a href="#next">Next</a><a href="roadmap.html">Roadmap</a><a href="architecture.html">Architecture</a></nav>
+<div class="top" id="flows">
+<p style="margin:0;color:var(--mute)">Pick a flow to watch it move through the system.</p>
+<div class="tabs" id="tabs" role="group" aria-label="Flow"></div>
+</div>
+</div>
+</header>
+<main>
+<section class="band" style="padding-top:0">
+<div class="wrap">
+<div class="figwrap" id="figwrap"><div class="fig" id="fig"><svg id="map" role="img" aria-label="Map of weekly goals: your phone talks to Meta, which sends webhooks to the app; your goals page in the browser talks to the app directly. The app keeps goals in Cosmos DB, asks Azure OpenAI to plan and read messages, and a scheduled job wakes it every 15 minutes for the morning focus, the evening check-in and the Sunday summary."></svg></div></div>
+<div class="play">
+<div class="now" aria-live="polite">
+<div class="count" id="count">1 <small>of 6</small></div>
+<h3 id="stitle"></h3>
+<p id="stext" style="margin:0"></p>
+<div class="ctl">
+<button id="prev" aria-label="Previous step">Back</button>
+<button id="pp">Pause</button>
+<button id="next" aria-label="Next step">Next</button>
+</div>
+</div>
+<div><ol class="steps" id="steps"></ol><p class="note">Orange dot: the message or request. Blue lines: what you send (from the chat or the goals page). Black lines: what the service does. The goals page doesn't go through Meta: it's an ordinary web page the app serves, opened from a signed link. Click a step to jump to it.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="week">
+<div class="wrap">
+<h2>A week of goals</h2>
+<p>Seven goals, one of each kind, for the week of Monday Dec 14. Days not reached yet show the plan (dashed); each day fills in with what actually happened. The right column is where the goal stands, exactly as the chat and the page show it.</p>
+<div class="scroll"><div class="board" id="bd"></div></div>
+<div class="wfoot">
+<div><p id="wnote" style="margin:0" aria-live="polite"></p>
+<div class="ctl"><button id="wpp">Play</button><button id="wnext">Next day</button></div></div>
+<div class="ledger"><div style="color:var(--mute);font-size:14px">Goals hit this week</div><div class="big" id="wled">0 of 7</div><div class="note" id="wled2" style="margin-top:4px">Goals that aren't hit just stay open: there's no stake or IOU on goals.</div></div>
+</div>
+<div class="key"><span><i style="border-style:dashed"></i>Planned</span><span><i style="background:var(--ink)"></i>Done</span><span><i style="border:2px solid var(--in)"></i>Some, or a low rating</span><span><i style="border:2px dashed var(--hot)"></i>Skipped, or a "no"</span></div>
+</div>
+</section>
+
+<section class="band" id="day">
+<div class="wrap">
+<h2>One day on your phone: Wednesday</h2>
+<p>On the left, the chat with the Daily Reps number. On the right, the goals page from the link in the morning message. Everything you text is logged, so the page shows it the next time it loads: no need to say anything twice.</p>
+<div class="phones" id="ph"></div>
+<div class="ctl"><button id="cpp">Replay</button></div>
+<p class="note">Sai and the numbers are samples. Both messages the service starts here (the morning focus and the evening check-in) are plain text, which Meta allows only within 24 hours of your last message to the number. Anyone logging daily is always inside that window; for the others, the <code>goals_focus</code> and <code>goals_checkin</code> templates take over once Meta approves them.</p>
+</div>
+</section>
+
+<section class="band alt" id="where">
+<div class="wrap">
+<h2>Chat or page: what goes where</h2>
+<p>The chat is for doing; the page is for seeing it all at once and fixing things. Both change the same week, so use whichever is handy.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>You want to…</th><th>In the chat</th><th>On the goals page</th></tr></thead>
+<tbody>
+<tr><td>Set the week's goals</td><td><code>plan my week</code>: the AI asks a few questions and lays the week out by day; <code>ok</code> saves it. On Sunday it plans next week.</td><td>Add goals by hand under <b>Goals</b>, and put them on days under <b>Day by day</b>. Pick <b>Next week</b> to plan ahead.</td></tr>
+<tr><td>Log what you did</td><td>Say it: "did 4 puzzles, studied 1.5h, calm 4". Logged against the right goals, once.</td><td><b>Today</b>: tick a task, Yes / No for a daily goal, 1–5 for a feeling, or add an amount. <b>What you logged</b>: earlier days this week.</td></tr>
+<tr><td>Change the plan</td><td>"add: dentist Thu 3pm", "move tennis to Sunday", "drop tennis this week".</td><td>Edit any day from today on; earlier days are locked.</td></tr>
+<tr><td>Fix a mistake</td><td>Tell the coach; it can change goals and days, but not delete a log.</td><td>Delete a wrong entry, rename a goal, change a target or due date.</td></tr>
+<tr><td>See where you stand</td><td><code>goals</code>: each goal's progress and today's plan, with the page link.</td><td>Progress bars for every goal, the whole week's plan, everything logged, and past weeks.</td></tr>
+<tr><td>Look back</td><td>Text <code>stats</code>: the track-record link shows how many goals you hit each week. (The coach knows this week's goals only.)</td><td><b>Earlier weeks</b>: open any past week (read only). The track-record page shows how many goals you hit each week.</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="kinds">
+<div class="wrap">
+<h2>Kinds of goal</h2>
+<p>Each goal is one line of the week. Its kind says how it's measured, and so what counts as "hit".</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Kind</th><th>Example</th><th>Logged as</th><th>Hit when</th></tr></thead>
+<tbody>
+<tr><td>count</td><td>10 chess puzzles</td><td>a number: "did 4 puzzles"</td><td>the week adds up to the target</td></tr>
+<tr><td>time</td><td>3 h interview study</td><td>time: "studied 1.5h" (kept in minutes)</td><td>the week adds up to the hours</td></tr>
+<tr><td>days</td><td>call parents every other day; swimming Tue/Thu</td><td>done on a day: "called mom"</td><td>done on enough different days (two calls in a day count once)</td></tr>
+<tr><td>daily</td><td>good sleep</td><td>yes or no each day: "slept well" / "slept badly"</td><td>enough days with a yes (a "no" is an answer, not a day)</td></tr>
+<tr><td>task</td><td>finish the project by Thu</td><td>done once: "sent the project off"</td><td>done, any day of the week</td></tr>
+<tr><td>feel</td><td>stay calm</td><td>a rating 1–5: "calm 4"</td><td>the week's average reaches the aim</td></tr>
+<tr><td>workout</td><td>workout every day</td><td>nothing: read from the pact's check-ins</td><td>every required workout day so far is done (never logged twice)</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="when">
+<div class="wrap">
+<h2>When things happen</h2>
+<p>All times are your own, in your time zone. The scheduled job wakes the app every 15 minutes, so a message goes out within 15 minutes of its time, and only once: each has an id per person and day.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>What</th><th>When</th><th>What's in it</th><th>Who gets it</th></tr></thead>
+<tbody>
+<tr><td>Morning focus</td><td>From your morning card time (say 6:30) until noon</td><td>Today's items, what's still open this week, what to report tonight, the page link</td><td>Anyone with goals this week</td></tr>
+<tr><td>Evening check-in</td><td>From 21:00 until 23:00</td><td>What's still open today: planned items not logged, daily goals not answered, feelings not rated, tasks due today</td><td>Only if something is open</td></tr>
+<tr><td>Sunday summary</td><td>Sunday from 18:00 (the workout summary)</td><td>A <b>Your goals</b> line ("4 of 7 hit; still open: …") and a nudge to send <code>plan my week</code></td><td>Your own summary only</td></tr>
+<tr><td>Planning</td><td>Any time you send <code>plan my week</code></td><td>Monday to Saturday plans the rest of this week; Sunday plans next week. An unfinished planning chat is dropped after 36 hours</td><td>You</td></tr>
+<tr><td>Goals page link</td><td>With <code>goals</code>, after "ok", in the focus and check-in, on the track record</td><td>A fresh signed link each time</td><td>Works for 7 days</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="rules">
+<div class="wrap">
+<h2>Rules that keep it straight</h2>
+<div class="grid3">
+<div class="card first"><h3>Private</h3><p>Goals are yours. The coach sees only the asking member's goals and is told never to share them; your partner's summary and track record never show them. The goals page link opens only your goals.</p></div>
+<div class="card"><h3>Logged once</h3><p>Each log remembers the message it came from, so a message Meta delivers twice is logged once. Workouts come from your check-ins, so a workout goal is never logged by hand.</p></div>
+<div class="card"><h3>The past stays put</h3><p>Plan changes, from the chat or the page, apply from today on; earlier days keep their plan. You can log for any day so far this week, never for days ahead.</p></div>
+<div class="card"><h3>No overwrites</h3><p>The page saves the whole week with the version it loaded. If you texted a log while it was open, the save is refused with "changed meanwhile, reload", instead of wiping that log.</p></div>
+<div class="card"><h3>Signed links</h3><p>The goals link names your pact, you and the day it was sent, signed with a key of its own (not valid as a track-record or workout link). It works for 7 days because it can change things; text <code>goals</code> for a fresh one.</p></div>
+<div class="card"><h3>Weeks run Monday to Sunday</h3><p>Like the workout pact. Each week is one record per person in the Cosmos DB container <code>goals</code>: the goals, the plan by day and everything logged.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="next">
+<div class="wrap">
+<h2>Next</h2>
+<div class="grid3">
+<div class="card"><h3>Goal templates</h3><p>Submit <code>goals_focus</code> and <code>goals_checkin</code> in WhatsApp Manager (README 1.2). Once both are Active, <code>GOALS_TEMPLATES=true</code> lets the focus and check-in reach members who haven't written in 24 hours.</p></div>
+<div class="card"><h3>Sharing a goal</h3><p>Share one goal with your partner: it shows on their track record and in their summary. Private stays the default.</p></div>
+<div class="card"><h3>Journal</h3><p>An idea: a short daily entry from the evening check-in, with mood, linked to the week's goals.</p></div>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+{
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $=id=>document.getElementById(id);
+
+/* ---------- system map ---------- */
+const N={
+you:{c:0,r:0,t:'Your phone',s:'the Daily Reps chat',ph:1},
+page:{c:0,r:2,t:'Goals page',s:'browser · /g/<code>',ph:1},
+meta:{c:1,span:[0,1],t:'Meta',s:'Cloud API'},
+app:{c:2,span:[0,2],t:'app',s:'goals service'},
+ai:{c:3,r:0,t:'Azure OpenAI',s:'GPT-5.5',dash:1},
+cosmos:{c:3,r:1,t:'Cosmos DB',s:'goals, contacts, outbox'},
+sched:{c:4,r:0,t:'scheduled job',s:'every 15 min'}};
+const IN=new Set(['you>meta','meta>app','page>app']);
+const S=[
+{n:'Plan my week',steps:[
+['you>meta','You text "plan my week"','Monday to Saturday that plans the rest of this week; on Sunday it plans next week. Check-ins like "done" still work while you plan.'],
+['meta>app','Signed webhook','Meta posts your message. The app checks the signature, saves it to the inbox and answers Meta within milliseconds.'],
+['app>cosmos','Planning starts','Kept with your contact: which week, and the conversation so far. Last week\'s goals are offered: send "same" to keep them.'],
+['you>meta','You list your goals','In your own words: "10 chess puzzles, study 3 hours, call my parents every other day, finish the project by Thu, sleep well, stay calm".'],
+['app>ai','GPT-5.5 asks, then proposes','It sees your workout days and last week. If it needs to, it asks up to 4 short questions (which days are classes? mornings or evenings?), then lays every goal out by day, lighter on busy and challenge days.'],
+['meta>you','The week, day by day','"Mon: 2 puzzles, 1 h study (evening), call parents …" Reply ok to start, or say what to change: each change is a new proposal.'],
+['you>meta','You reply "ok"','"cancel" would stop and leave your goals as they were.'],
+['app>cosmos','Saved','One item per person and week in the goals container. Days before today are never touched. The reply carries your goals page link.']]},
+{n:'Log by text',steps:[
+['you>meta','You say what you did','"did 4 puzzles, studied 1.5h, calm 4", any time of day.'],
+['meta>app','Signed webhook','Saved to the inbox; Meta has its 200 straight away.'],
+['app>cosmos','Reads your week','Your goals with their progress so far, what\'s planned from today, and the last few lines of the chat, so "and 2 more" makes sense.'],
+['app>ai','GPT-5.5 matches each part','To a goal, an amount and a day ("yesterday" works). A change ("add: dentist Thu 3pm") comes back as add and remove steps. A message that isn\'t about goals goes to the coach instead.'],
+['app>cosmos','Logged once','Only known goals, only days so far this week, each with the message it came from: if Meta sends it twice, it\'s logged once.'],
+['meta>you','Where you stand','"Logged 4 puzzles. Chess puzzles 6/10 · Interview study 1.5 h/3 h." If something fits no goal, it asks instead of guessing.']]},
+{n:'Morning focus',steps:[
+['sched>app','Your card time, until noon','The tick finds whose morning it is, in each person\'s own time zone, and who has goals this week.'],
+['app>cosmos','Today\'s items','From the plan for today, plus what\'s still open this week. The outbox id focus:crew:sai:2026-12-16 exists once, so it goes out once a day.'],
+['app>meta','Text, or the template','Inside the 24-hour window: plain text with line breaks and the page link. Outside it: the goals_focus template with an Open my goals button, once approved. Until then it\'s skipped, unless you write to the number before noon: the next tick then sends it.'],
+['meta>you','"🎯 Today\'s focus"','"- Interview study: 1 h (evening) - Chess puzzles: 2 … Tonight, tell me: good sleep, keep calm."']]},
+{n:'Evening check-in',steps:[
+['sched>app','21:00, your time','Until 23:00, an hour after the workout reminder.'],
+['app>cosmos','What\'s still open today','Planned items with nothing logged today, daily goals with no answer, feelings not rated, tasks due today. Nothing open: nothing is sent.'],
+['app>meta','Sent once','Outbox id goalcheckin:crew:sai:2026-12-16. Text inside the window, the goals_checkin template outside it once approved.'],
+['meta>you','"🌙 Evening check-in"','"Still open today: - Chess puzzles: 2 - Good sleep (yes or no?) - Keep calm (1–5?)"'],
+['you>meta','You answer','"no puzzles today, slept well, calm 4". Skip anything you didn\'t get to.'],
+['app>ai','Logged like any message','The same path as Log by text: matched, logged once, and answered with where you stand.']]},
+{n:'Goals page',steps:[
+['page>app','You open the link','From "goals", the focus, the check-in or the track record. No password: the signed code in the address is the key, and it works for 7 days.'],
+['app>cosmos','Reads the week','Goals, the plan by day, everything logged, progress, and earlier weeks. Plus the week\'s version.'],
+['app>page','The page fills in','Today (tick, Yes/No, 1–5, add an amount), Goals, Day by day, What you logged, and a switch for next week and earlier weeks.'],
+['page>app','You change things and Save','Say, 3 puzzles on Friday instead of 2, and yesterday\'s forgotten call. The whole week goes back with the version it was loaded at.'],
+['app>cosmos','Saved if nothing changed meanwhile','Checked and tidied: days before today keep their plan, logs only for days so far, never for the workout goal. A plan you were making in the chat for that week is dropped.'],
+['app>page','Or: "changed meanwhile, reload"','If you texted a log while the page was open, the versions differ and the save is refused, so that log isn\'t wiped. Reload, then make the change again.']]},
+{n:'Sunday summary',steps:[
+['sched>app','Sunday 18:00, your time','The workout pact\'s weekly summary is due.'],
+['app>cosmos','Your week and your goals','Everyone\'s workouts, what\'s unpaid, next week\'s plan, and, for you alone, your goals: "4 of 7 hit; still open: Call parents 3/4 days, …".'],
+['app>meta','Your summary only','Your partner\'s summary has their own goals, never yours. In the template, the goals line goes last, so if it\'s too long, that\'s what gets cut.'],
+['meta>you','Plus a nudge','"Ask me anything about it, or send plan my week to set next week\'s goals." Sunday is when planning sets up next week.']]}];
+
+const svg=$('map'),fig=$('fig'),wrap=$('figwrap');
+let G,tok,sc=0,st=0,playing=!reduce,anim=0,timer=0;
+
+const geo=W=>{
+const H=520,px=14,cw=(W-px*2)/5,cx=c=>px+cw*(c+.5),y=[180,300,420],yT=76;
+const tw=Math.min(132,cw-30),sw=Math.min(150,cw-18),b={};
+for(const k in N){const n=N[k],x=cx(n.c);
+b[k]=n.span?{x,w:tw,t:y[n.span[0]]-40,b:y[n.span[1]]+40}:{x,w:sw,t:y[n.r]-27,b:y[n.r]+27};
+b[k].l=x-b[k].w/2;b[k].r=x+b[k].w/2;b[k].cy=(b[k].t+b[k].b)/2}
+const E={
+'you>meta':[[b.you.r,y[0]-9],[b.meta.l,y[0]-9]],
+'meta>you':[[b.meta.l,y[0]+9],[b.you.r,y[0]+9]],
+'meta>app':[[b.meta.r,y[0]],[b.app.l,y[0]]],
+'app>meta':[[b.app.l,y[1]],[b.meta.r,y[1]]],
+'page>app':[[b.page.r,y[2]-9],[b.app.l,y[2]-9]],
+'app>page':[[b.app.l,y[2]+9],[b.page.r,y[2]+9]],
+'app>ai':[[b.app.r,y[0]],[b.ai.l,y[0]]],
+'app>cosmos':[[b.app.r,y[1]],[b.cosmos.l,y[1]]],
+'sched>app':[[b.sched.x,b.sched.t],[b.sched.x,yT],[b.app.x,yT],[b.app.x,b.app.t]]};
+return{W,H,cw,cx,px,y,yT,b,E}};
+
+const pts=k=>{if(G.E[k])return G.E[k];const [a,z]=k.split('>');return G.E[z+'>'+a].slice().reverse()};
+const pl=p=>p.map(q=>q.join(',')).join(' ');
+const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]);
+
+const draw=()=>{
+const W=Math.max(fig.parentElement.clientWidth,880);fig.style.width=W+'px';G=geo(W);
+const {H,cw,px,y,yT,b,E}=G;
+const zone=(c0,c1,fill,label)=>`<rect x="${px+cw*c0}" y="0" width="${cw*(c1-c0)}" height="${H}" style="fill:var(${fill})"/><text x="${px+cw*c0+12}" y="26" font-size="13" style="fill:var(--mute)">${label}</text>`;
+let h=`<defs>${['ink','in','hot'].map(m=>`<marker id="m-${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:var(--${m})"/></marker>`).join('')}</defs>`;
+h+=zone(0,1,'--z1','You')+zone(1,2,'--z3','Meta')+zone(2,5,'--z2','Azure · rg-daily-reps-dev');
+h+=`<text x="${(b.app.x+b.sched.x)/2}" y="${yT-8}" font-size="13" text-anchor="middle" style="fill:var(--mute)">wakes the app: POST /internal/tick</text>`;
+h+=`<text x="${(b.meta.r+b.app.l)/2}" y="${y[1]-8}" font-size="12" text-anchor="middle" style="fill:var(--mute)">send</text>`;
+h+=`<text x="${(b.page.r+b.app.l)/2}" y="${y[2]-17}" font-size="12" text-anchor="middle" style="fill:var(--mute)">HTTPS, straight to the app: /api/goals</text>`;
+for(const k in E){const c=IN.has(k)?'in':'ink';h+=`<polyline id="e-${k}" points="${pl(E[k])}" fill="none" stroke-width="2" stroke-linejoin="round" style="stroke:var(--${c})" marker-end="url(#m-${c})"/>`}
+for(const k in N){const n=N[k],q=b[k],rx=n.ph?16:8;
+h+=`<g id="n-${k}"><rect x="${q.l}" y="${q.t}" width="${q.w}" height="${q.b-q.t}" rx="${rx}" stroke-width="2"${n.dash?' stroke-dasharray="6 4"':''} style="fill:var(--panel);stroke:var(--ink)"/>`;
+if(n.ph)h+=`<rect x="${q.x-14}" y="${q.t+7}" width="28" height="5" rx="2.5" style="fill:var(--ink)"/>`;
+const ty=n.span?q.cy-2:q.cy-1;
+h+=`<text x="${q.x}" y="${ty}" text-anchor="middle" font-size="${n.span?17:15}" font-weight="700">${esc(n.t)}</text><text x="${q.x}" y="${ty+17}" text-anchor="middle" font-size="12" style="fill:var(--mute)">${esc(n.s)}</text></g>`}
+h+=`<circle id="tok" r="9" stroke-width="3" style="fill:var(--hot);stroke:var(--panel)"/>`;
+svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=h;tok=$('tok');
+light();const p=pts(cur()[0]);place(p[p.length-1])};
+
+const cur=()=>S[sc].steps[st];
+const place=q=>{tok.setAttribute('cx',q[0]);tok.setAttribute('cy',q[1])};
+const light=()=>{
+for(const e of svg.querySelectorAll('polyline')){const k=e.id.slice(2),c=IN.has(k)?'in':'ink';e.style.stroke=`var(--${c})`;e.setAttribute('stroke-width',2);e.setAttribute('marker-end',`url(#m-${c})`)}
+for(const r of svg.querySelectorAll('g[id^=n-] > rect:first-child')){r.style.stroke='var(--ink)';r.setAttribute('stroke-width',2)}
+const k=cur()[0],[a,z]=k.split('>');
+const e=$('e-'+k)||$('e-'+z+'>'+a);
+if(e){e.style.stroke='var(--hot)';e.setAttribute('stroke-width',4);e.setAttribute('marker-end','url(#m-hot)')}
+for(const id of[a,z]){const r=svg.querySelector(`#n-${id} > rect`);if(r){r.style.stroke='var(--hot)';r.setAttribute('stroke-width',3)}}};
+
+const along=(p,f)=>{const L=[];let T=0;for(let i=1;i<p.length;i++){const d=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);L.push(d);T+=d}
+let d=f*T;for(let i=0;i<L.length;i++){if(d<=L[i]){const t=L[i]?d/L[i]:0;return[p[i][0]+(p[i+1][0]-p[i][0])*t,p[i][1]+(p[i+1][1]-p[i][1])*t]}d-=L[i]}return p[p.length-1]};
+const follow=q=>{if(wrap.scrollWidth>wrap.clientWidth+4)wrap.scrollTo({left:q[0]-wrap.clientWidth/2,behavior:reduce?'auto':'smooth'})};
+
+const show=(i,move=true)=>{
+cancelAnimationFrame(anim);clearTimeout(timer);st=i;const s=cur(),n=S[sc].steps.length;
+$('count').innerHTML=`${i+1} <small>of ${n}</small>`;
+$('stitle').textContent=s[1];$('stext').textContent=s[2];
+document.querySelectorAll('#steps li').forEach((li,j)=>li.classList.toggle('on',j==i));
+light();const p=pts(s[0]);follow(p[p.length-1]);
+const done=()=>{place(p[p.length-1]);if(playing)timer=setTimeout(()=>{if(st<n-1)show(st+1);else{playing=false;ppLabel()}},2800)};
+if(!move||reduce){done();return}
+const t0=performance.now(),dur=1100;
+const tick=t=>{const f=Math.min(1,(t-t0)/dur),e=f<.5?2*f*f:1-((-2*f+2)**2)/2;place(along(p,e));if(f<1)anim=requestAnimationFrame(tick);else done()};
+anim=requestAnimationFrame(tick)};
+
+const ppLabel=()=>{$('pp').textContent=playing?'Pause':(st==S[sc].steps.length-1?'Replay':'Play')};
+const pick=i=>{sc=i;
+document.querySelectorAll('#tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',j==i));
+$('steps').innerHTML=S[i].steps.map(s=>`<li><span><b>${esc(s[1])}</b><br>${esc(s[2])}</span></li>`).join('');
+document.querySelectorAll('#steps li').forEach((li,j)=>li.addEventListener('click',()=>{playing=false;ppLabel();show(j)}));
+st=0;if(tok)place(pts(S[i].steps[0][0])[0]);show(0);ppLabel()};
+
+$('tabs').innerHTML=S.map(s=>`<button type="button" aria-pressed="false">${s.n}</button>`).join('');
+document.querySelectorAll('#tabs button').forEach((b,i)=>b.addEventListener('click',()=>{playing=!reduce;pick(i)}));
+$('prev').addEventListener('click',()=>{playing=false;ppLabel();if(st>0)show(st-1,false)});
+$('next').addEventListener('click',()=>{playing=false;ppLabel();if(st<S[sc].steps.length-1)show(st+1)});
+$('pp').addEventListener('click',()=>{
+if(playing){playing=false;cancelAnimationFrame(anim);clearTimeout(timer);light();const p=pts(cur()[0]);place(p[p.length-1])}
+else{playing=true;if(st==S[sc].steps.length-1){place(pts(S[sc].steps[0][0])[0]);show(0)}else show(st+1)}
+ppLabel()});
+
+const ro=new ResizeObserver(()=>{const w=fig.parentElement.clientWidth;if(!G||Math.max(w,880)!=G.W)draw()});
+ro.observe(wrap);
+draw();pick(0);
+
+/* ---------- goals board ---------- */
+// Each cell: [plan, what happened, state]. state: done | part | no | rest | '' (nothing that day).
+const days=[['Mon','Dec 14'],['Tue','Dec 15'],['Wed','Dec 16'],['Thu','Dec 17'],['Fri','Dec 18'],['Sat','Dec 19'],['Sun','Dec 20']];
+const B=[
+{n:'Chess puzzles',k:'count · 10',c:[['2','2','done'],['2','3','done'],['2','none','no'],['2','2','done'],['3','3','done'],['',''],['','']],t:['2/10','5/10','5/10','7/10','10/10','10/10','10/10'],hit:4},
+{n:'Interview study',k:'time · 3 h',c:[['1 h','1 h','done'],['',''],['1 h','30 min','part'],['',''],['',''],['1 h','1.5 h','done'],['','']],t:['1 h/3 h','1 h/3 h','1.5 h/3 h','1.5 h/3 h','1.5 h/3 h','3 h/3 h','3 h/3 h'],hit:5},
+{n:'Call parents',k:'days · 4',c:[['call','called','done'],['',''],['call','called','done'],['',''],['call','no call','no'],['',''],['call','called','done']],t:['1/4 days','1/4 days','2/4 days','2/4 days','2/4 days','2/4 days','3/4 days'],hit:-1},
+{n:'Good sleep',k:'daily · 7',c:[['?','yes','done'],['?','no','no'],['?','yes','done'],['?','yes','done'],['?','yes','done'],['?','no','no'],['?','yes','done']],t:['1/7 days','1/7 days','2/7 days','3/7 days','4/7 days','4/7 days','5/7 days'],hit:-1},
+{n:'Finish the project',k:'task · due Thu',c:[['',''],['start','started','part'],['finish','done','done'],['',''],['',''],['',''],['','']],t:['due Thu','due Thu','done','done','done','done','done'],hit:2},
+{n:'Keep calm',k:'feel · aim 4',c:[['1–5','4','done'],['1–5','3','part'],['1–5','4','done'],['1–5','5','done'],['1–5','4','done'],['1–5','3','part'],['1–5','4','done']],t:['avg 4','avg 3.5','avg 3.7','avg 4','avg 4','avg 3.8','avg 3.9'],hit:-1},
+{n:'Workout',k:'from check-ins',c:[['workout','done','done'],['workout','done','done'],['light','walked','done'],['workout','done','done'],['optional','rest','rest'],['challenge','plank 95 s','done'],['optional','rest','rest']],t:['1/1','2/2','3/3','4/4','4/4','5/5','5/5'],hit:0}];
+const say=[
+'Monday 6:30: the morning focus lists 2 puzzles, 1 h of study and a call to your parents. By lunch you\'ve texted "did 2 puzzles, called mom"; at 21:00 the check-in asks only about the study, sleep and calm.',
+'Tuesday: one puzzle more than planned, and you start the project. The check-in asks "Good sleep (yes or no?)": you answer "slept badly, calm 3". A "no" is an answer, not a day.',
+'Wednesday: the project goes off a day early (done). No puzzles and only 30 minutes of study: the check-in lists them, you reply honestly. See the next section for this day on your phone.',
+'Thursday: on the goals page you move one more puzzle onto Friday (3 instead of 2). Wednesday is locked; Friday isn\'t.',
+'Friday: 3 puzzles make 10 of 10 (hit). No call to your parents today: the check-in lists it, and you skip it.',
+'Saturday: plank challenge for the workout, and 1.5 h of study make 3 h (hit).',
+'Sunday: you call your parents (3 of 4 days). At 18:00 your summary says "Your goals: 4 of 7 hit; still open: Call parents 3/4 days, Good sleep 5/7 days, Keep calm avg 3.9 (aim 4)", and nudges you to send "plan my week" for next week.'];
+const bd=$('bd');
+bd.innerHTML='<div></div>'+days.map((d,i)=>`<div class="wh" data-d="${i}"><b>${d[0]}</b><span>${d[1]}</span></div>`).join('')+'<div class="wh"><b>So far</b><span>as the chat says</span></div>'
++B.map((g,r)=>`<div class="wl"><b>${g.n}</b><span>${g.k}</span></div>`+days.map((d,i)=>`<div class="wc" id="c${r}-${i}"></div>`).join('')+`<div class="tot" id="t${r}"></div>`).join('');
+let wd=-1,wplay=false,wt=0;
+const wset=i=>{wd=i;let hits=0;
+B.forEach((g,r)=>{for(let j=0;j<7;j++){const c=$(`c${r}-${j}`),[p,d,s]=g.c[j];
+if(j<=i){c.className='wc '+(s||'empty');c.textContent=s?d:''}else{c.className='wc '+(p?'plan':'empty');c.textContent=p}
+if(j==i)c.classList.add('cur')}
+const t=$('t'+r),hit=g.hit>=0&&i>=g.hit;if(hit)hits++;
+t.className='tot'+(hit?' hit':'');t.innerHTML=i<0?'<span>not started</span>':`${hit?'✓ ':''}${g.t[i]}`});
+document.querySelectorAll('.wh[data-d]').forEach((h,j)=>h.classList.toggle('cur',j==i));
+$('wnote').textContent=i<0?'Press Play to run the week, or click a day.':say[i];
+$('wled').textContent=`${hits} of 7`;
+$('wled2').textContent=i==6?'Call parents, Good sleep and Keep calm stay open. Nothing is owed: goals carry no stake.':'Goals that aren\'t hit just stay open: there\'s no stake or IOU on goals.'};
+const wlabel=()=>{$('wpp').textContent=wplay?'Pause':(wd>=6?'Replay':'Play')};
+const wstep=()=>{clearTimeout(wt);if(wd>=6){wplay=false;wlabel();return}wset(wd+1);if(wplay&&wd<6)wt=setTimeout(wstep,3200);else{wplay=false;wlabel()}};
+$('wpp').addEventListener('click',()=>{if(wplay){wplay=false;clearTimeout(wt)}else{wplay=true;if(wd>=6)wset(-1);wstep()}wlabel()});
+$('wnext').addEventListener('click',()=>{wplay=false;clearTimeout(wt);if(wd>=6)wset(-1);wset(wd+1);wlabel()});
+document.querySelectorAll('.wh[data-d]').forEach(h=>h.addEventListener('click',()=>{wplay=false;clearTimeout(wt);wset(+h.dataset.d);wlabel()}));
+wset(-1);
+
+/* ---------- a day on the phone, and the goals page ---------- */
+// The goals page as Wednesday morning finds it; `u` on a message updates it after that message.
+const P0={chess:['Chess puzzles','5/10 puzzles',.5],study:['Interview study','1 h/3 h',.33],parents:['Call parents','1/4 days',.25],sleep:['Good sleep','1/7 days',.14],project:['Finish the project','due Thu',0],calm:['Keep calm','avg 3.5 (aim 4)',.7],workout:['Workout','2/2 workouts',1,1]};
+const link='<u>reps…/g/WyJjcmV3…</u>';
+const seq=[
+{t:'6:30 am',f:'svc',x:`🎯 <b>Today's focus</b>\n- Interview study: 1 h (evening)\n- Chess puzzles: 2\n- Finish the project\n- Call parents\n\nThis week: Chess puzzles 5/10 puzzles · Interview study 1 h/3 h · Call parents 1/4 days · Good sleep 1/7 days · Finish the project due Thu\nTonight, tell me: good sleep, keep calm.\n\n✏️ See or change them: ${link}`},
+{t:'12:40 pm',f:'me',x:'called mom on my lunch break'},
+{t:'12:40 pm',f:'svc',x:'Logged: called your parents ✓. Call parents 2/4 days · Chess puzzles 5/10 puzzles · Interview study 1 h/3 h',u:{parents:['2/4 days',.5]}},
+{t:'5:15 pm',f:'me',x:'sent the project off 🎉'},
+{t:'5:15 pm',f:'svc',x:'Done a day early 🎉 Finish the project ✓. Still this week: Chess puzzles 5/10 · Interview study 1 h/3 h · Call parents 2/4 days',u:{project:['done',1,1]}},
+{t:'9:00 pm',f:'svc',x:`🌙 <b>Evening check-in</b>\n\nStill open today:\n- Interview study: 1 h (evening)\n- Chess puzzles: 2\n- Good sleep (yes or no?)\n- Keep calm (1–5?)\n\nReply with how it went, like "did 2 puzzles, slept well, calm 4". Skip anything you didn't get to.\n\n✏️ See or change them: ${link}`},
+{t:'9:20 pm',f:'me',x:'studied 30 min, no puzzles today. slept well, calm 4'},
+{t:'9:20 pm',f:'svc',x:'Logged 30 min of study, good sleep and calm 4. Interview study 1.5 h/3 h · Chess puzzles 5/10 puzzles. Friday has room for the puzzles you missed.',u:{study:['1.5 h/3 h',.5],sleep:['2/7 days',.29],calm:['avg 3.7 (aim 4)',.74]}}];
+const goalRow=(k,v)=>`<div class="g${v[3]?' hit':''}" id="g-${k}"><div class="r"><span>${v[3]?'✓ ':''}${v[0]}</span><span>${v[1]}</span></div><div class="bar"><i style="width:${Math.round(v[2]*100)}%"></i></div></div>`;
+$('ph').innerHTML=`<div class="phone"><div class="ph-h"><b>Daily Reps</b><span>Sai · Wednesday</span></div>`+
+seq.map((m,j)=>`<div class="msg ${m.f}${reduce?'':' off'}" id="m${j}">${m.x}<time>${m.t}</time></div>`).join('')+'</div>'+
+`<div class="phone pg"><div class="ph-h"><b>Your goals</b><span>reps…/g/WyJjcmV3…</span></div><h4>Sai's goals</h4><p class="sub">This week · Dec 14 – Dec 20</p>`+
+`<div class="box"><b>Today, Wed 16</b><span class="chip">Chess puzzles: [ 2 ] Add</span><span class="chip">Good sleep: Yes · No</span><span class="chip">Keep calm: 1 2 3 4 5</span><span class="chip">Finish the project: Mark done</span></div>`+
+`<div class="box"><b>Goals</b><div id="goals"></div></div>`+
+`<div class="box"><b>Day by day</b><span class="sub" style="margin:0">Mon, Tue: locked · Wed–Sun: change any item</span></div>`+
+`<div class="box"><b>What you logged</b><span class="sub" style="margin:0" id="lastlog">Tue 15 · Keep calm · 3/5</span></div></div>`;
+const resetPage=()=>{$('goals').innerHTML=Object.entries(P0).map(([k,v])=>goalRow(k,v)).join('');$('lastlog').textContent='Tue 15 · Keep calm · 3/5'};
+const apply=u=>{for(const [k,v] of Object.entries(u)){const el=$('g-'+k),base=P0[k];const row=[base[0],v[0],v[1],v[2]];el.outerHTML=goalRow(k,row);const ne=$('g-'+k);ne.classList.add('flash');setTimeout(()=>ne.classList.remove('flash'),900)}
+const k=Object.keys(u)[0];$('lastlog').textContent='Wed 16 · '+P0[k][0]+' · '+u[k][0]};
+resetPage();
+let ct=0;
+const chat=()=>{clearTimeout(ct);resetPage();seq.forEach((m,j)=>$('m'+j).classList.add('off'));let k=0;
+const nx=()=>{$('m'+k).classList.remove('off');if(seq[k].u)apply(seq[k].u);k++;if(k<seq.length)ct=setTimeout(nx,1900)};ct=setTimeout(nx,400)};
+if(reduce)seq.forEach(m=>m.u&&apply(m.u));
+$('cpp').addEventListener('click',()=>{if(reduce)return;chat()});
+
+/* start each animation when it scrolls into view */
+const io=new IntersectionObserver(es=>{for(const e of es){if(!e.isIntersecting)continue;io.unobserve(e.target);
+if(e.target.id=='bd'&&!reduce){wplay=true;wstep();wlabel()}
+if(e.target.id=='ph'&&!reduce)chat()}},{threshold:.3});
+['bd','ph'].forEach(id=>io.observe($(id)));
+if(reduce){wset(6);wlabel()}
+}
+</script>
+</body>
+</html>
