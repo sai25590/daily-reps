@@ -6,8 +6,8 @@ Workout routines delivered over WhatsApp. Sends notifications through the offici
 caller ──POST /api/notifications──► app ──► Cosmos "outbox" ──► Graph API /messages
 Meta   ──POST /webhooks/whatsapp ──► app ──► Cosmos "inbox"  ──► Cosmos DB (status, opt-outs)
 scheduled job, every 15 min ──POST /internal/tick──► app: retry anything still pending,
-                                                      queue the morning cards, goal focus, reminders, misses and summaries that are due, plan missing weeks
-member's phone ──GET /w/<code>, /me/<code>──► app: the Show me how and track-record pages (signed links, no key)
+                                                      queue the morning cards, goal focus, reminders, goal check-ins, misses and summaries that are due, plan missing weeks
+member's phone ──GET /w/<code>, /me/<code>, /g/<code>──► app: the Show me how, track-record and goals pages (signed links, no key)
 ```
 
 - **One app** does everything. It checks the webhook signature and validates requests, **saves the work to Cosmos DB first** (the *inbox* for what Meta sends, the *outbox* for what to send), answers right away, then does the work in the background: sending to Meta with retries, recording delivery statuses (sent → delivered → read / failed), handling `STOP`/`START`, recording check-ins and answering members' questions.
@@ -74,9 +74,9 @@ Meta refuses a card whose filled-in body is over 1024 characters, so `{{5}}` get
 
 **Order matters when this changes:** create `workout_card_v2` and wait for **Active** *before* the code that uses it reaches `main` (which deploys it, section 4). Until then, every card would fail with 132001.
 
-### 1.2 The other three templates
+### 1.2 The other templates
 
-Partner updates, evening reminders and weekly summaries go out as messages the app writes itself (with line breaks, bold and, for the reminder, reply buttons) when the person messaged the number in the last 24 hours: Meta allows free-form messages then, and they're free. Outside that window they need an approved template, so create these three the same way as 1.1: **Category Utility**, **Language English**, **Variable type Number**, no header or footer. Use the body word for word, blank lines and asterisks included: Meta judges the category from the wording, and wording that sounds friendly or promotional gets moved to Marketing, which Meta doesn't deliver to US numbers. Until a template is **Active**, sends that need it fail with code 132001 (logged as `work item failed`), while the in-window messages still work.
+Partner updates, evening reminders and weekly summaries go out as messages the app writes itself (with line breaks, bold and, for the reminder, reply buttons) when the person messaged the number in the last 24 hours: Meta allows free-form messages then, and they're free. Outside that window they need an approved template, so create these three (and, for weekly goals, the two goal templates further down) the same way as 1.1: **Category Utility**, **Language English**, **Variable type Number**, no header or footer. Use the body word for word, blank lines and asterisks included: Meta judges the category from the wording, and wording that sounds friendly or promotional gets moved to Marketing, which Meta doesn't deliver to US numbers. Until a template is **Active**, sends that need it fail with code 132001 (logged as `work item failed`), while the in-window messages still work.
 
 **`partner_update`**: when someone checks in, swaps, is excused, misses a day or pays.
 ```
@@ -118,6 +118,32 @@ Samples: `{{1}}` `Sai`, `{{2}}` `▸ Sai: 4 of 5 done (1 with steps), 1 excused 
 **Which one is used:** the app sends `weekly_summary_v2` (the default since it was approved). Members inside the 24-hour window get plain text with the link written out, so the button matters only for the others. Once v2 is Active you can delete `weekly_summary` in WhatsApp Manager. To go back to it, set `WEEKLY_SUMMARY_TEMPLATE=weekly_summary` and `SUMMARY_LINK_BUTTON=false` together (2.1): a mismatch makes every summary sent as a template fail with 132001. When setting up a new number, create `weekly_summary_v2` and wait for it to be **Active** before the first Sunday.
 
 The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and `WEEKLY_SUMMARY_TEMPLATE` (2.1); the defaults are the names above.
+
+**Goal templates (optional, for weekly goals in 2.4).** The morning focus and the evening check-in are plain text, so by default they reach only members who messaged the number in the last 24 hours. These two templates let them reach everyone else too. Make them like the others (**Category Utility**, **Language English**, **Variable type Number**, no header or footer), each with one **Visit website** button set up exactly like `weekly_summary_v2`'s, except that the address ends in `/g/` instead of `/me/`: **Button text** `Open my goals`, **URL type** *Dynamic*, **Website URL** your `API_URL` followed by `/g/`. Sample for the button: `<API_URL>/g/WyJjcmV3Iiwic2FpIiwiMjAyNi0xMi0xMyJd.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code for the member each time; it opens their goals page.
+
+**`goals_focus`**: each morning, from the member's card time until noon, on days they have goals.
+```
+Good morning {{1}}. Here is your plan for today from your weekly goals.
+
+*Today:* {{2}}
+
+*This week so far:* {{3}}
+
+Reply with what you get done during the day.
+```
+Samples: `{{1}}` `Sai`, `{{2}}` `Interview study: 1 h (evening)  ▸ Chess puzzles: 2`, `{{3}}` `Chess puzzles 6/10 puzzles  ▸ Interview study 1.5 h/3 h`.
+
+**`goals_checkin`**: at 21:00, when something planned for today isn't logged yet.
+```
+Hi {{1}}, this is your evening check-in for your weekly goals.
+
+Still open today: {{2}}
+
+Reply with what you did, or skip anything you did not get to.
+```
+Samples: `{{1}}` `Sai`, `{{2}}` `Chess puzzles: 2  ▸ Good sleep (yes or no?)  ▸ Keep calm (1–5?)`.
+
+**Turning them on:** wait until **both** are **Active**, then set `GOALS_TEMPLATES=true`. Locally that's a line in `.env` (2.1). In Azure the setting has to be added to the Container App's environment variables in `infra/modules/resources.bicep` and applied with `azd provision` (3.3). Setting it by hand in the Azure portal works too, but the next `azd provision` would remove it. With it `false` (the default), nothing changes: the two messages stay text-only inside the 24-hour window. If you name the templates differently, set `GOALS_FOCUS_TEMPLATE` and `GOALS_CHECKIN_TEMPLATE` too.
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
 
@@ -166,7 +192,9 @@ npm install
 | `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
 | `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary_v2` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to go back to the older `weekly_summary` (with `SUMMARY_LINK_BUTTON=false`) |
 | `SUMMARY_LINK_BUTTON` | Leave it as `true` | Whether the weekly summary template has the **See your record** link button (1.2). `weekly_summary_v2` does; set `false` only together with `WEEKLY_SUMMARY_TEMPLATE=weekly_summary`, which has no button. Wrong: Meta refuses every summary sent as a template |
-| `PUBLIC_URL` | Leave it empty | The app's own address, for the track-record link it sends in the chat (2.4). Empty: locally `http://localhost:8080`; in Azure it's worked out from `CONTAINER_APP_NAME` and `CONTAINER_APP_ENV_DNS_SUFFIX`, which Container Apps sets on every app. Set it only to send links to another address, such as a tunnel to your PC |
+| `GOALS_TEMPLATES` | Leave it as `false` | Whether the two goal templates in 1.2 (`goals_focus`, `goals_checkin`) are approved. `false`: the morning focus and evening check-in go only to members who messaged in the last 24 hours, as plain text. Set `true` only once both templates are **Active**, or those sends fail with 132001 |
+| `GOALS_FOCUS_TEMPLATE`, `GOALS_CHECKIN_TEMPLATE` | Leave them as `goals_focus`, `goals_checkin` | The names of those two templates. Change them only if you named the templates differently |
+| `PUBLIC_URL` | Leave it empty | The app's own address, for the track-record and goals links it sends in the chat (2.4). Empty: locally `http://localhost:8080`; in Azure it's worked out from `CONTAINER_APP_NAME` and `CONTAINER_APP_ENV_DNS_SUFFIX`, which Container Apps sets on every app. Set it only to send links to another address, such as a tunnel to your PC |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
 Generate the two made-up values with:
@@ -324,8 +352,19 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
   - **workout:** counted from the pact's check-ins, so it's never logged twice
 - **Logging.** The member texts what they did in their own words, like "did 4 puzzles, called mom, studied 1.5h, calm 4". The AI matches each part to a goal and logs it. The reply says what was logged and where they stand ("Puzzles 6/10 · Study 1.5/3 h"). If something fits no goal, it asks rather than guesses. A message that's resent is never logged twice.
 - **Changes any day.** For example `add: dentist Thu 3pm`, `add task: send slides by Fri`, `move tennis to Sunday` or `drop tennis this week`. The AI turns each into steps (add this on that day, take that off), and the app applies them to the days from today on. Nothing else in the plan changes, and past days never change.
-- **Where they stand.** `goals` shows each goal's progress and today's plan.
-- **Morning focus.** From the member's card time until noon, a short message lists today's goals, what's still open this week, and what to report tonight. It's sent as plain text, so for now it goes only to members who have messaged the number in the last 24 hours. Anyone logging daily is inside that window.
+- **Where they stand.** `goals` shows each goal's progress and today's plan, with a link to the goals page.
+- **The goals page.** A private page (`/g/<code>`) where the member sees and changes everything for the week:
+  - **Today:** tick a task or a "did it" day, answer yes/no for a daily goal, rate a feel goal 1–5, or add an amount (puzzles, hours).
+  - **Goals:** add, rename or delete goals, and change their kind, target, unit or due date.
+  - **Day by day:** what's planned on each day; today and later days can be changed, earlier days stay as they were.
+  - **What you logged:** every entry this week, from the chat or the page; wrong ones can be deleted, and earlier days logged.
+  - **Weeks:** this week, next week (to plan ahead), and earlier weeks to look back at (they can't be changed).
+
+  The link comes with `goals`, after a week is set, in the morning focus and evening check-in, and from the track-record page. Like the track record it's signed, so it opens only that member's goals; it works for 7 days because it can change things. Saving sends the whole week with the version it was loaded at: if the member logged something in the chat in between, the page says so and asks them to reload instead of overwriting it.
+- **Morning focus.** From the member's card time until noon, a short message lists today's goals, what's still open this week, and what to report tonight.
+- **Evening check-in.** From 21:00 until 23:00 (the member's time), a message lists what's still open today: planned items with nothing logged, daily goals not answered (yes or no?), feel goals not rated (1–5?), and tasks due today. Nothing open, nothing sent. The member answers in their own words and it's logged like any other message.
+- **Which members get them.** The focus and the check-in are plain text, so they go only to members who messaged the number in the last 24 hours (anyone logging daily is inside that window), unless the two goal templates are approved and `GOALS_TEMPLATES=true` (1.2).
+- **Sunday summary.** Each member's own summary gets a **Your goals** line ("4 of 6 hit; still open: …") and ends with a nudge to send `plan my week` for next week. Partners' summaries never show it.
 - **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
 - **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
 
@@ -354,6 +393,9 @@ Two pages need no key; the signed code in the address is the key, and a wrong or
 
 - `GET /w/<code>`: the **Show me how** page a card links to (1.1). Works for 14 days.
 - `GET /me/<code>`: a member's **track record** (2.4), sent when they text `stats`, after each Done, Steps or score, and with the Sunday summary. Works for 30 days.
+- `GET /g/<code>`: a member's **goals page** (2.4, Weekly goals). Works for 7 days. The page reads and saves through two calls that use the same code:
+  - `GET /api/goals/<code>?week=YYYY-MM-DD`: one week (this week when `week` is left out; any date finds its Monday). `{ name, today, thisWeek, nextWeek, weekStart, dates, editable, editableFrom, goals, days, log, version, progress, weeks }`. `version` is missing when the week isn't saved yet; `weeks` lists earlier weeks with how many goals were hit.
+  - `PUT /api/goals/<code>/weeks/<monday>`: save that week. Body `{ goals, days, log, version }` (`version` only when the week exists). Only this week and next week (`400` otherwise); days before today keep their plan; entries are kept only for days so far, never for a workout goal. `409` if the week changed since it was loaded, `400` with `error` for anything invalid.
 
 Only this week and next week can be generated or saved (`400` otherwise).
 
@@ -472,7 +514,8 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `routine failed for a member; the next tick retries` | app | Closing days, a reminder or a summary failed for one member; `err` says why |
 | `score` / `cheer` / `record link sent` | app | A member sent a challenge score, a cheer, or `stats` (2.4) |
 | `goal planning started` / `goal planner asked` / `goal plan proposed` / `goal week set` | app | A member is planning their weekly goals in the chat (2.4, Weekly goals) |
-| `goals updated` / `goal focus queued` | app | A member logged or changed goals by text; a morning focus was queued. `goal intake failed` / `goal planner failed` (error): the model call failed and the member was asked to resend |
+| `goals updated` / `goal focus queued` / `goal check-in queued` | app | A member logged or changed goals by text; a morning focus or evening check-in was queued (`how`: `text` or `template`). The `tick` line's `result.goals` and `result.goalsCheckIn` count them, and `outsideWindow` counts members skipped for being outside the 24-hour window without the goal templates. `goal intake failed` / `goal planner failed` (error): the model call failed and the member was asked to resend |
+| `goal week saved from the page` | app | A member saved their week on the goals page |
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
 | `message from a number in no pact` | app | Someone not in any pact wrote to the number |
@@ -653,9 +696,10 @@ src/
                         pacts.ts: /setup page and /api/pacts; plans.ts: /api/pacts/:id/plans;
                         cards.ts: the test card; icons.ts: /favicon.ico and /icons/*;
                         workout-page.ts: the Show me how page at /w/<code>;
-                        record-page.ts: the track-record page at /me/<code>
+                        record-page.ts: the track-record page at /me/<code>;
+                        goals-page.ts: the goals page at /g/<code> (web/goals.html) and /api/goals/<code>
   pact/                 model.ts: the pact shape and its validation
-  card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how and track-record codes;
+  card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how, track-record and goals codes;
                         service.ts: whose card is due on each tick, test sends
   exercise/             catalog.ts: the exercise library (data/exercises.json); dataset.ts: turns
                         free-exercise-db into it
@@ -666,7 +710,8 @@ src/
                         coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
   goals/                model.ts: weekly goals (count, time, days, daily, task, feel, workout) and their progress;
                         planner.ts: GPT plans the week in the chat and reads what members text in;
-                        service.ts: the planning conversation, logging and changes, "goals", the morning focus
+                        service.ts: the planning conversation, logging and changes, "goals", the morning focus,
+                        the evening check-in, the goals page's reads and saves
   notify/               notifier.ts: text inside the 24-hour window, the approved template outside it
   routine/              service.ts: on each tick, evening reminders, closing days into misses, Sunday summaries
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
@@ -679,6 +724,7 @@ src/
                         lines.ts: the two numbers (workouts, to-do) and per-number contact ids
   store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins, goals): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
+                        goals.html: a member's goals page (served at /g/<code>, reads and saves through /api/goals);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)
   icons/                the app icon: icon.svg (page header and browser tab), favicon.ico, apple-touch-icon.png
                         (phone home screen), app-icon-1024.png (Meta app icon, business profile photo).

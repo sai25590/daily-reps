@@ -6,6 +6,7 @@ import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf, planId, type PlannedDay, type StoredWeekPlan } from '../plan/model';
 import type { Notifier } from '../notify/notifier';
 import type { Store } from '../store/types';
+import type { GoalService } from '../goals/service';
 
 /** Evening reminders go out from this local time, on a required day with nothing logged yet. */
 export const REMINDER_TIME = '20:00';
@@ -29,7 +30,7 @@ export interface RoutineResult {
  * - At 20:00 (member's time), a reminder on a required day with nothing logged.
  * - At 09:00 the next morning the day closes: a required day with nothing logged becomes a miss, with an
  *   IOU of the member's stake to their payee's charity. Everyone in the pact is told.
- * - On Sunday at 18:00, a summary of the week and next week's plan.
+ * - On Sunday at 18:00, a summary of the week and next week's plan (with the member's own goals, when there are some).
  * Each message has an id per member and day (or week), so it goes out once however many ticks see it.
  */
 export class RoutineService {
@@ -43,6 +44,8 @@ export class RoutineService {
      * address. The text summary always carries it; the template only when `button` (weekly_summary_v2, README 1.2).
      */
     private readonly record?: { token: (pact: Pact, member: Member, today: string) => string; base: string; button: boolean },
+    /** Weekly goals (src/goals): a line on the member's own goals in their summary, and a nudge to plan next week's. */
+    private readonly goals?: Pick<GoalService, 'summaryLine'>,
   ) {}
 
   async run(): Promise<RoutineResult> {
@@ -166,19 +169,26 @@ export class RoutineService {
     const next = await plan(addDays(monday, 7));
     const days = next ? DAYS.map((d) => `${d[0]!.toUpperCase()}${d.slice(1)}: ${short(next.days[d])}`) : [];
 
+    const goalLine = await this.goals?.summaryLine(pact, member, monday);
     const token = this.record?.token(pact, member, today);
     // Template `weekly_summary` (README 1.2): a variable can't hold line breaks, so items are run together with ▸.
     const bullets = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('  ');
-    const thisWeek = bullets([...lines, ...(unpaid.length ? [`Still unpaid: ${unpaid.map((u) => `${u.name} ${u.total}`).join(', ')}`] : [])]);
+    // The goals line goes last: if the variable is too long, it's what gets cut. Only in the member's own summary.
+    const thisWeek = bullets([
+      ...lines,
+      ...(unpaid.length ? [`Still unpaid: ${unpaid.map((u) => `${u.name} ${u.total}`).join(', ')}`] : []),
+      ...(goalLine ? [`Your goals: ${goalLine}`] : []),
+    ]);
     const nextWeek = days.length ? bullets(days) : "The plan isn't written yet; it will be soon.";
     const list = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('\n');
     const text = [
       '📊 *Weekly summary*',
       `*This week*\n${list(lines)}`,
       ...(unpaid.length ? [`*Still unpaid*\n${list(unpaid.map((u) => `${u.name}: ${u.total}`))}`] : []),
+      ...(goalLine ? [`*Your goals*\n▸ ${goalLine}`] : []),
       `*Next week*\n${days.length ? list(days) : nextWeek}`,
       ...(token ? [`📈 Your track record: ${this.record!.base}/me/${token}`] : []),
-      'Ask me anything about it.',
+      this.goals ? 'Ask me anything about it, or send *plan my week* to set next week\'s goals.' : 'Ask me anything about it.',
     ].join('\n\n');
 
     await this.notifier.send(

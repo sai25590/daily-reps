@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Your goals · Daily Reps</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#14B8A6">
+<style>
+  :root { --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --muted: #666666; --line: #e2e0da; --rest: #efeeea;
+    --series: #257de0; --good: #0aac23; --bad: #b3261e; --bad-bg: #fdecea; --note-bg: #eaf2fc; --on-fill: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b0b0b; --card: #191919; --ink: #efefef; --muted: #9c9c9c; --line: #303030; --rest: #232323;
+      --series: #338ced; --good: #0aac23; --bad: #f2a29b; --bad-bg: #3a1f1c; --note-bg: #14243a; --on-fill: #fff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 20px 14px 110px; }
+  header { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+  header img { width: 32px; height: 32px; }
+  h1 { font-size: 26px; margin: 6px 0 2px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  h3 { font-size: 15px; margin: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  .grow { flex: 1; min-width: 0; }
+  input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; min-width: 0; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--series); outline-offset: -1px; }
+  input[type=number] { width: 84px; }
+  button { font: inherit; border-radius: 8px; padding: 7px 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.primary { background: var(--series); color: var(--on-fill); border-color: var(--series); font-weight: 600; }
+  button.small { padding: 4px 10px; font-size: 14px; }
+  button.x { border: none; background: none; color: var(--muted); padding: 4px 8px; font-size: 18px; line-height: 1; }
+  button[aria-pressed="true"] { background: var(--series); color: var(--on-fill); border-color: var(--series); }
+  button:disabled { opacity: .5; cursor: default; }
+  .banner { border-radius: 10px; padding: 10px 12px; margin-top: 12px; background: var(--note-bg); }
+  .banner.bad { background: var(--bad-bg); color: var(--bad); }
+  .hidden { display: none !important; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .goal { border-top: 1px solid var(--line); padding: 12px 0; }
+  .goal:first-of-type { border-top: 0; padding-top: 0; }
+  .goal .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .goal .fields label, .log-add label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .goal .fields input, .goal .fields select { width: 100%; }
+  .meter { height: 8px; border-radius: 4px; background: var(--rest); margin: 6px 0 2px; overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 4px; background: var(--series); }
+  .hit .meter i { background: var(--good); }
+  .fig { font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+  .title { font-weight: 650; }
+  .kind { font-size: 12px; color: var(--muted); }
+  .day { border-top: 1px solid var(--line); padding: 10px 0; }
+  .day:first-of-type { border-top: 0; padding-top: 0; }
+  .day.today h3::after { content: " · today"; color: var(--series); font-weight: 600; }
+  .day.past { opacity: .65; }
+  .item { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .item select { flex: 1 1 150px; }
+  .item .note { flex: 1 1 110px; }
+  .quick { border-top: 1px solid var(--line); padding: 10px 0; }
+  .quick:first-of-type { border-top: 0; padding-top: 0; }
+  ul.log { list-style: none; margin: 0; padding: 0; }
+  ul.log li { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 6px 0; font-size: 15px; }
+  ul.log li:first-child { border-top: 0; }
+  .log-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px; }
+  .savebar .row { max-width: 640px; margin: 0 auto; justify-content: space-between; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icons/icon.svg" alt=""><span class="muted">Daily Reps</span></header>
+  <h1 id="heading">Your goals</h1>
+  <p class="muted" id="sub">Loading…</p>
+  <div class="tabs" id="weeks" aria-label="Week"></div>
+  <div id="flash" class="banner hidden" role="status"></div>
+  <div id="content"></div>
+  <p class="muted" style="margin-top:18px">This page is only for you. The link works for 7 days; text "goals" for a fresh one. You can still plan and log in the chat: both end up here.</p>
+</main>
+<div class="savebar hidden" id="savebar">
+  <div class="row"><span class="muted" id="savestate">Unsaved changes</span><span class="row"><button id="discard">Discard</button><button class="primary" id="save">Save</button></span></div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const token = location.pathname.split('/').filter(Boolean)[1] || '';
+  const api = '/api/goals/' + encodeURIComponent(token);
+  const KINDS = {
+    count: 'A number of things', time: 'Time to put in', days: 'On some days', daily: 'Every day (yes or no)',
+    task: 'A task to finish', feel: 'How it felt (1–5)', workout: 'Workout (from check-ins)',
+  };
+  const $ = (id) => document.getElementById(id);
+  let view = null;   // the week as last loaded or saved
+  let draft = null;  // { goals, days, log } being changed
+  let newIds = 0;
+
+  /** Build an element: h('div', { class: 'x', onclick: fn }, 'text', child). Text is always text, never HTML. */
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'value') el.value = v;
+      else el.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+    return el;
+  }
+
+  const fmt = (date, o) => new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: 'UTC' }, o)).format(new Date(date + 'T00:00:00Z'));
+  const short = (d) => fmt(d, { month: 'short', day: 'numeric' });
+  const dayName = (d) => fmt(d, { weekday: 'short', day: 'numeric' });
+  const num = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  const hours = (m) => (m < 60 ? num(m) + ' min' : num(Math.round(m / 6) / 10) + ' h');
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const goalById = (id) => draft.goals.find((g) => g.id === id);
+  const editable = () => view && view.editable;
+  const canPlan = (date) => editable() && date >= view.editableFrom;
+  const canLog = (date) => editable() && date <= view.today && view.dates.includes(date);
+  const loggable = () => draft.goals.filter((g) => g.kind !== 'workout');
+
+  function flash(text, bad) {
+    const f = $('flash');
+    f.textContent = text;
+    f.className = 'banner' + (bad ? ' bad' : '') + (text ? '' : ' hidden');
+  }
+
+  function changed() {
+    $('savebar').classList.remove('hidden');
+    $('savestate').textContent = 'Unsaved changes';
+    render();
+  }
+
+  // ---- loading and saving ----------------------------------------------------------------------------------
+
+  async function load(week) {
+    flash('');
+    const res = await fetch(api + (week ? '?week=' + week : ''));
+    if (res.status === 404) return expired();
+    if (!res.ok) return flash('Something went wrong loading your goals. Try again in a minute.', true);
+    show(await res.json());
+  }
+
+  function show(v) {
+    view = v;
+    draft = clone({ goals: v.goals, days: v.days, log: v.log });
+    $('savebar').classList.add('hidden');
+    render();
+  }
+
+  function expired() {
+    $('content').replaceChildren();
+    $('weeks').replaceChildren();
+    $('sub').textContent = '';
+    flash('This link has expired. Text "goals" to the number for a fresh one.', true);
+  }
+
+  const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'goal';
+
+  /** New goals get a real id from their title just before saving; the plan and log follow. */
+  function finalIds() {
+    const taken = new Set(draft.goals.filter((g) => !g.id.startsWith('new-')).map((g) => g.id));
+    const map = {};
+    for (const g of draft.goals) {
+      if (!g.id.startsWith('new-')) continue;
+      let id = slug(g.title);
+      for (let n = 2; taken.has(id); n++) id = slug(g.title).slice(0, 27) + '-' + n;
+      taken.add(id);
+      map[g.id] = id;
+    }
+    const re = (id) => map[id] || id;
+    return {
+      goals: draft.goals.map((g) => Object.assign({}, g, { id: re(g.id) })),
+      days: Object.fromEntries(Object.entries(draft.days).map(([d, items]) => [d, items.map((i) => Object.assign({}, i, { goalId: re(i.goalId) }))])),
+      log: draft.log.map((l) => Object.assign({}, l, { goalId: re(l.goalId) })),
+    };
+  }
+
+  async function save() {
+    const bad = draft.goals.find((g) => !g.title.trim());
+    if (bad) return flash('Every goal needs a title.', true);
+    $('save').disabled = true;
+    $('savestate').textContent = 'Saving…';
+    try {
+      const body = Object.assign(finalIds(), view.version ? { version: view.version } : {});
+      const res = await fetch(api + '/weeks/' + view.weekStart, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 404) return expired();
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        $('savestate').textContent = 'Not saved';
+        return flash(out.error || 'Could not save. Try again.', true);
+      }
+      show(out);
+      flash('Saved ✓');
+    } catch {
+      $('savestate').textContent = 'Not saved';
+      flash('Could not reach the app. Check your connection and try again.', true);
+    } finally {
+      $('save').disabled = false;
+    }
+  }
+
+  // ---- amounts in each goal's own unit -------------------------------------------------------------------
+
+  /** What an amount means for a goal: time is stored in minutes and shown in hours. */
+  function unit(g) {
+    if (g.kind === 'time') return { label: 'h', show: (m) => Math.round((m / 60) * 100) / 100, store: (x) => Math.round(x * 60) };
+    if (g.kind === 'count') return { label: g.unit || '×', show: (x) => x, store: (x) => x };
+    return { label: '', show: (x) => x, store: (x) => x };
+  }
+  const hasAmount = (g) => g && (g.kind === 'count' || g.kind === 'time');
+
+  function logText(l) {
+    const g = goalById(l.goalId);
+    if (!g) return '';
+    if (g.kind === 'time') return hours(l.amount);
+    if (g.kind === 'count') return num(l.amount) + (g.unit ? ' ' + g.unit : '');
+    if (g.kind === 'feel') return l.amount + '/5';
+    return l.amount > 0 ? 'done' : 'no';
+  }
+
+  function addLog(goalId, date, amount) {
+    draft.log.push({ goalId, date, amount });
+    changed();
+  }
+
+  // ---- rendering -----------------------------------------------------------------------------------------
+
+  function render() {
+    $('heading').textContent = view.name + "'s goals";
+    const which = view.weekStart === view.thisWeek ? 'This week' : view.weekStart === view.nextWeek ? 'Next week' : 'Week';
+    $('sub').textContent = which + ' · ' + short(view.dates[0]) + ' – ' + short(view.dates[6]) + (view.editable ? '' : ' · past weeks can only be looked at');
+    renderWeeks();
+    const parts = [];
+    if (view.weekStart === view.thisWeek && draft.goals.length) parts.push(todaySection());
+    parts.push(goalsSection(), planSection());
+    if (view.weekStart <= view.thisWeek) parts.push(logSection());
+    if (view.weeks.length) parts.push(pastSection());
+    $('content').replaceChildren(...parts);
+  }
+
+  function renderWeeks() {
+    const tab = (label, week) => h('button', { class: 'small', 'aria-pressed': view.weekStart === week ? 'true' : 'false', onclick: () => go(week) }, label);
+    const tabs = [tab('This week', view.thisWeek), tab('Next week', view.nextWeek)];
+    if (view.weeks.length) {
+      const sel = h('select', { 'aria-label': 'Earlier weeks', onchange: (e) => e.target.value && go(e.target.value) },
+        h('option', { value: '' }, 'Earlier weeks…'),
+        view.weeks.map((w) => h('option', { value: w.weekStart, selected: w.weekStart === view.weekStart }, 'Week of ' + short(w.weekStart) + ' · ' + w.hit + ' of ' + w.total + ' hit')));
+      tabs.push(sel);
+    }
+    $('weeks').replaceChildren(...tabs);
+  }
+
+  function go(week) {
+    if (!$('savebar').classList.contains('hidden') && !confirm('Leave without saving your changes?')) return render();
+    load(week);
+  }
+
+  /** Quick logging for today: tick, rate or add an amount per goal. */
+  function todaySection() {
+    const today = view.today;
+    const rows = loggable().map((g) => {
+      const mine = draft.log.filter((l) => l.goalId === g.id && l.date === today);
+      const done = g.kind === 'task' ? draft.log.some((l) => l.goalId === g.id && l.amount > 0) : mine.some((l) => l.amount > 0);
+      let ctl;
+      if (g.kind === 'task' || g.kind === 'days') {
+        ctl = done ? h('span', { class: 'muted' }, '✓ done' + (g.kind === 'days' ? ' today' : ''))
+          : h('button', { class: 'small', onclick: () => addLog(g.id, today, 1) }, g.kind === 'task' ? 'Mark done' : 'Did it today');
+      } else if (g.kind === 'daily') {
+        const answer = mine.length ? mine[mine.length - 1].amount : null;
+        const pick = (v) => { draft.log = draft.log.filter((l) => !(l.goalId === g.id && l.date === today)); addLog(g.id, today, v); };
+        ctl = h('span', { class: 'row' },
+          h('button', { class: 'small', 'aria-pressed': answer === 1 ? 'true' : 'false', onclick: () => pick(1) }, 'Yes'),
+          h('button', { class: 'small', 'aria-pressed': answer === 0 ? 'true' : 'false', onclick: () => pick(0) }, 'No'));
+      } else if (g.kind === 'feel') {
+        const answer = mine.length ? mine[mine.length - 1].amount : null;
+        const pick = (v) => { draft.log = draft.log.filter((l) => !(l.goalId === g.id && l.date === today)); addLog(g.id, today, v); };
+        ctl = h('span', { class: 'row' }, [1, 2, 3, 4, 5].map((v) => h('button', { class: 'small', 'aria-pressed': answer === v ? 'true' : 'false', onclick: () => pick(v), 'aria-label': g.title + ' ' + v + ' of 5' }, String(v))));
+      } else {
+        const u = unit(g);
+        const input = h('input', { type: 'number', min: '0', step: g.kind === 'time' ? '0.25' : '1', 'aria-label': g.title + ' amount', placeholder: u.label });
+        const sum = mine.reduce((n, l) => n + l.amount, 0);
+        ctl = h('span', { class: 'row' }, sum ? h('span', { class: 'muted' }, logText({ goalId: g.id, amount: sum }) + ' today') : null, input, h('span', { class: 'muted' }, u.label),
+          h('button', { class: 'small', onclick: () => { const x = Number(input.value); if (x > 0) addLog(g.id, today, u.store(x)); } }, 'Add'));
+      }
+      return h('div', { class: 'quick row spread' }, h('span', { class: 'title grow' }, g.title), ctl);
+    });
+    return h('section', {}, h('h2', {}, 'Today, ' + dayName(today)), rows.length ? rows : h('p', { class: 'muted' }, 'Only the workout today: check in from the chat.'));
+  }
+
+  function goalsSection() {
+    const progress = Object.fromEntries(view.progress.map((p) => [p.goalId, p]));
+    const list = draft.goals.map((g, i) => {
+      const p = progress[g.id];
+      const head = h('div', { class: 'row spread' + (p && p.hit ? ' hit' : '') },
+        h('span', { class: 'title grow' }, (p && p.hit ? '✓ ' : '') + (g.title || 'New goal')),
+        h('span', { class: 'fig' }, p ? p.label : g.id.startsWith('new-') ? 'new' : ''));
+      const meter = p ? h('div', { class: 'meter' + (p.hit ? ' hit' : ''), role: 'img', 'aria-label': g.title + ': ' + p.label }, h('i', { style: 'width:' + Math.round(p.ratio * 100) + '%' })) : null;
+      const box = h('div', { class: 'goal' + (p && p.hit ? ' hit' : '') }, head, meter);
+      if (editable()) box.append(goalFields(g, i));
+      else box.append(h('div', { class: 'kind' }, KINDS[g.kind]));
+      return box;
+    });
+    const section = h('section', {}, h('h2', {}, 'Goals'));
+    if (!list.length) section.append(h('p', { class: 'muted' }, editable() ? 'No goals for this week yet. Add some here, or send "plan my week" in the chat to plan them with the coach.' : 'No goals that week.'));
+    section.append(...list);
+    if (editable()) {
+      section.append(h('div', { class: 'row', style: 'margin-top:10px' }, h('button', { onclick: () => {
+        draft.goals.push({ id: 'new-' + ++newIds, title: '', kind: 'count', target: 5 });
+        changed();
+      }, disabled: draft.goals.length >= 20 }, '+ Add a goal')));
+    }
+    return section;
+  }
+
+  function goalFields(g, i) {
+    const set = (patch) => { Object.assign(draft.goals[i], patch); changed(); };
+    const field = (label, el) => h('div', {}, h('label', {}, label), el);
+    const title = h('input', { value: g.title, maxlength: '80', placeholder: 'e.g. Chess puzzles', onchange: (e) => set({ title: e.target.value }) });
+    const kind = h('select', { onchange: (e) => {
+      const k = e.target.value;
+      const target = { count: 5, time: 120, days: 3, daily: 7, task: 1, feel: 4, workout: 0 }[k];
+      const next = { id: g.id, title: g.title, kind: k, target };
+      draft.goals[i] = next;
+      changed();
+    } }, Object.entries(KINDS).map(([k, label]) => h('option', { value: k, selected: k === g.kind }, label)));
+    const fields = [field('Title', title), field('Kind', kind)];
+    if (g.kind === 'count') {
+      fields.push(field('How many this week', h('input', { type: 'number', min: '0', value: g.target, onchange: (e) => set({ target: Number(e.target.value) || 0 }) })));
+      fields.push(field('Of what', h('input', { value: g.unit || '', maxlength: '30', placeholder: 'puzzles', onchange: (e) => set({ unit: e.target.value || undefined }) })));
+    } else if (g.kind === 'time') {
+      fields.push(field('Hours this week', h('input', { type: 'number', min: '0', step: '0.5', value: Math.round((g.target / 60) * 100) / 100, onchange: (e) => set({ target: Math.round((Number(e.target.value) || 0) * 60) }) })));
+    } else if (g.kind === 'days' || g.kind === 'daily') {
+      fields.push(field('Days this week', h('input', { type: 'number', min: '1', max: '7', value: g.target, onchange: (e) => set({ target: Math.min(7, Math.max(1, Number(e.target.value) || 1)) }) })));
+    } else if (g.kind === 'task') {
+      fields.push(field('Due (optional)', h('input', { type: 'date', value: g.due || '', onchange: (e) => set({ due: e.target.value || undefined }) })));
+    } else if (g.kind === 'feel') {
+      fields.push(field('Average to aim for (1–5)', h('input', { type: 'number', min: '1', max: '5', step: '0.5', value: g.target, onchange: (e) => set({ target: Math.min(5, Math.max(1, Number(e.target.value) || 4)) }) })));
+    }
+    const remove = h('button', { class: 'small', onclick: () => {
+      if (!confirm('Delete "' + (g.title || 'this goal') + '"? What you logged for it this week goes too.')) return;
+      draft.goals.splice(i, 1);
+      for (const d of Object.keys(draft.days)) draft.days[d] = draft.days[d].filter((it) => it.goalId !== g.id);
+      draft.log = draft.log.filter((l) => l.goalId !== g.id);
+      changed();
+    } }, 'Delete');
+    return h('div', {}, h('div', { class: 'fields' }, fields), h('div', { class: 'row', style: 'margin-top:8px' }, remove));
+  }
+
+  function itemLabel(it) {
+    const g = goalById(it.goalId);
+    if (!g) return '';
+    const amount = hasAmount(g) && it.amount !== undefined ? ': ' + (g.kind === 'time' ? hours(it.amount) : num(it.amount)) : '';
+    return g.title + amount + (it.note ? ' (' + it.note + ')' : '');
+  }
+
+  function planSection() {
+    const section = h('section', {}, h('h2', {}, 'Day by day'));
+    if (!draft.goals.length) {
+      section.append(h('p', { class: 'muted' }, 'Add goals first, then put them on days.'));
+      return section;
+    }
+    const plannable = draft.goals.filter((g) => g.kind !== 'workout');
+    for (const date of view.dates) {
+      const items = draft.days[date] || [];
+      const open = canPlan(date);
+      const day = h('div', { class: 'day' + (date === view.today ? ' today' : '') + (open ? '' : ' past') }, h('h3', {}, dayName(date)));
+      if (!open) {
+        day.append(items.length ? h('div', { class: 'muted' }, items.map(itemLabel).filter(Boolean).join(' · ')) : h('div', { class: 'muted' }, 'Nothing planned'));
+      } else {
+        items.forEach((it, j) => {
+          const g = goalById(it.goalId);
+          const u = g ? unit(g) : unit({ kind: 'task' });
+          const sel = h('select', { 'aria-label': 'Goal', onchange: (e) => { it.goalId = e.target.value; if (!hasAmount(goalById(it.goalId))) delete it.amount; changed(); } },
+            plannable.map((p) => h('option', { value: p.id, selected: p.id === it.goalId }, p.title || 'New goal')));
+          const amount = hasAmount(g) ? [h('input', { type: 'number', min: '0', step: g.kind === 'time' ? '0.25' : '1', value: it.amount !== undefined ? u.show(it.amount) : '', 'aria-label': 'Amount', placeholder: u.label,
+            onchange: (e) => { const x = Number(e.target.value); if (x > 0) it.amount = u.store(x); else delete it.amount; changed(); } }), h('span', { class: 'muted' }, u.label)] : [];
+          const note = h('input', { class: 'note', value: it.note || '', maxlength: '60', placeholder: 'when / note', 'aria-label': 'Note', onchange: (e) => { if (e.target.value.trim()) it.note = e.target.value; else delete it.note; changed(); } });
+          const x = h('button', { class: 'x', 'aria-label': 'Remove', onclick: () => { items.splice(j, 1); draft.days[date] = items; changed(); } }, '×');
+          day.append(h('div', { class: 'item' }, sel, amount, note, x));
+        });
+        if (plannable.length && items.length < 12) {
+          day.append(h('div', { class: 'item' }, h('button', { class: 'small', onclick: () => {
+            draft.days[date] = items.concat([{ goalId: plannable[0].id }]);
+            changed();
+          } }, '+ Add')));
+        }
+      }
+      section.append(day);
+    }
+    return section;
+  }
+
+  function logSection() {
+    const section = h('section', {}, h('h2', {}, 'What you logged'));
+    const entries = draft.log.map((l, i) => ({ l, i })).filter((x) => goalById(x.l.goalId)).sort((a, b) => (a.l.date < b.l.date ? 1 : a.l.date > b.l.date ? -1 : b.i - a.i));
+    if (!entries.length) section.append(h('p', { class: 'muted' }, 'Nothing yet. Tell the coach what you did, or log it here.'));
+    else {
+      section.append(h('ul', { class: 'log' }, entries.map(({ l, i }) => h('li', {},
+        h('span', { class: 'grow' }, dayName(l.date) + ' · ' + goalById(l.goalId).title + ' · ', h('b', {}, logText(l)), l.note ? h('span', { class: 'muted' }, ' · ' + l.note) : null),
+        canLog(l.date) ? h('button', { class: 'x', 'aria-label': 'Delete this entry', onclick: () => { draft.log.splice(i, 1); changed(); } }, '×') : null))));
+    }
+    if (editable() && loggable().length) section.append(logAdd());
+    return section;
+  }
+
+  /** Log something for an earlier day this week (today has the quick buttons above). */
+  function logAdd() {
+    const dates = view.dates.filter(canLog);
+    const goal = h('select', { 'aria-label': 'Goal' }, loggable().map((g) => h('option', { value: g.id }, g.title || 'New goal')));
+    const date = h('select', { 'aria-label': 'Day' }, dates.slice().reverse().map((d) => h('option', { value: d }, dayName(d))));
+    const amount = h('input', { type: 'number', min: '0', step: '0.25', 'aria-label': 'Amount' });
+    const hint = h('span', { class: 'muted' });
+    const sync = () => {
+      const g = goalById(goal.value);
+      hint.textContent = !g ? '' : g.kind === 'time' ? 'hours' : g.kind === 'count' ? (g.unit || 'how many') : g.kind === 'feel' ? '1–5' : '1 = done, 0 = no';
+    };
+    goal.addEventListener('change', sync);
+    sync();
+    const add = h('button', { class: 'small', onclick: () => {
+      const g = goalById(goal.value);
+      let x = Number(amount.value);
+      if (!g || !Number.isFinite(x) || x < 0 || amount.value === '') return flash('Enter an amount first.', true);
+      if (g.kind === 'feel') x = Math.min(5, Math.max(1, Math.round(x)));
+      if (g.kind === 'daily' || g.kind === 'days' || g.kind === 'task') x = x > 0 ? 1 : 0;
+      flash('');
+      addLog(g.id, date.value, unit(g).store(x));
+    } }, 'Log it');
+    return h('div', { class: 'log-add' }, h('div', {}, h('label', {}, 'Day'), date), h('div', {}, h('label', {}, 'Goal'), goal), h('div', {}, h('label', {}, 'Amount'), h('span', { class: 'row' }, amount, hint)), add);
+  }
+
+  function pastSection() {
+    return h('section', {}, h('h2', {}, 'Earlier weeks'),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Week of'), h('th', {}, 'Goals hit'), h('th', {}, ''))),
+        h('tbody', {}, view.weeks.map((w) => h('tr', {}, h('td', {}, short(w.weekStart)), h('td', {}, w.hit + ' of ' + w.total),
+          h('td', {}, h('button', { class: 'small', onclick: () => go(w.weekStart) }, 'Open')))))));
+  }
+
+  $('save').addEventListener('click', save);
+  $('discard').addEventListener('click', () => { show(view); flash(''); });
+  window.addEventListener('beforeunload', (e) => { if (!$('savebar').classList.contains('hidden')) e.preventDefault(); });
+  load();
+})();
+</script>
+</body>
+</html>
