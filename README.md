@@ -30,7 +30,8 @@ For an animated walkthrough of the architecture (sending, statuses, STOP, retrie
   - [Troubleshooting](#troubleshooting)
   - [2.4 Set up a pact (the setup page)](#24-set-up-a-pact-the-setup-page)
     - [Every week changes on its own](#weekly-plans) · [Morning cards](#morning-cards) · [Check-ins](#check-ins) · [Misses and the ledger](#misses-and-the-ledger) · [Evening reminder](#evening-reminder) · [Weekly summary](#weekly-summary)
-    - [Challenge scores](#challenge-scores) · [Streaks](#streaks) · [Cheers](#cheers) · [Track record](#track-record) · [**Weekly goals**](#weekly-goals) · [Questions](#questions)
+    - [Challenge scores](#challenge-scores) · [Streaks](#streaks) · [Cheers](#cheers) · [Track record](#track-record) · [**Weekly goals**](#weekly-goals) · [Questions](#questions) · [Help](#help)
+    - [**Weekly planner without a pact**](#planner-only)
     - [Setup page API](#setup-api) · [Member pages: Show me how, track record, goals](#member-pages)
   - [2.5 Tests](#25-tests)
 - [3. Deploy to Azure](#3-deploy-to-azure)
@@ -148,7 +149,7 @@ Samples: `{{1}}` `Sai`, `{{2}}` `▸ Sai: 4 of 5 done (1 with steps), 1 excused 
 
 The names must match `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE` and `WEEKLY_SUMMARY_TEMPLATE` (2.1); the defaults are the names above.
 
-**Goal templates (optional, for weekly goals in 2.4).** The morning focus and the evening check-in are plain text, so by default they reach only members who messaged the number in the last 24 hours. These two templates let them reach everyone else too. Make them like the others (**Category Utility**, **Language English**, **Variable type Number**, no header or footer), each with one **Visit website** button set up exactly like `weekly_summary_v2`'s, except that the address ends in `/g/` instead of `/me/`: **Button text** `Open my goals`, **URL type** *Dynamic*, **Website URL** your `API_URL` followed by `/g/`. Sample for the button: `<API_URL>/g/WyJjcmV3Iiwic2FpIiwiMjAyNi0xMi0xMyJd.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code for the member each time; it opens their goals page.
+**Goal templates (optional, for weekly goals in 2.4).** The morning focus, the evening check-in and the planner-only Sunday summary are plain text, so by default they reach only people who messaged the number in the last 24 hours. These three templates let them reach everyone else too. Make them like the others (**Category Utility**, **Language English**, **Variable type Number**, no header or footer), each with one **Visit website** button set up exactly like `weekly_summary_v2`'s, except that the address ends in `/g/` instead of `/me/`: **Button text** `Open my goals`, **URL type** *Dynamic*, **Website URL** your `API_URL` followed by `/g/`. Sample for the button: `<API_URL>/g/WyJjcmV3Iiwic2FpIiwiMjAyNi0xMi0xMyJd.c2FtcGxlLXNhbXBsZS1zYQ`. The app fills in a fresh code for the member each time; it opens their goals page.
 
 **`goals_focus`**: each morning, from the member's card time until noon, on days they have goals.
 ```
@@ -172,7 +173,17 @@ Reply with what you did, or skip anything you did not get to.
 ```
 Samples: `{{1}}` `Sai`, `{{2}}` `Chess puzzles: 2  ▸ Good sleep (yes or no?)  ▸ Keep calm (1–5?)`.
 
-**Turning them on:** wait until **both** are **Active**, then set `GOALS_TEMPLATES=true`. Locally that's a line in `.env` (2.1). In Azure the setting has to be added to the Container App's environment variables in `infra/modules/resources.bicep` and applied with `azd provision` (3.3). Setting it by hand in the Azure portal works too, but the next `azd provision` would remove it. With it `false` (the default), nothing changes: the two messages stay text-only inside the 24-hour window. If you name the templates differently, set `GOALS_FOCUS_TEMPLATE` and `GOALS_CHECKIN_TEMPLATE` too.
+**`goals_summary`**: Sunday from 18:00, only to people on the weekly planner without a pact (2.4, Weekly planner without a pact). Pact members get their goals inside the pact's weekly summary instead.
+```
+Hi {{1}}, here is how your week went.
+
+{{2}}
+
+Send "plan my week" to set next week's goals.
+```
+Samples: `{{1}}` `Maya`, `{{2}}` `4 of 6 hit (Chess puzzles 8/10 puzzles, Interview study 2 h/3 h)`.
+
+**Turning them on:** wait until **all three** are **Active**, then set `GOALS_TEMPLATES=true`. Locally that's a line in `.env` (2.1). In Azure the setting has to be added to the Container App's environment variables in `infra/modules/resources.bicep` and applied with `azd provision` (3.3). Setting it by hand in the Azure portal works too, but the next `azd provision` would remove it. With it `false` (the default), nothing changes: the three messages stay text-only inside the 24-hour window. If you name the templates differently, set `GOALS_FOCUS_TEMPLATE`, `GOALS_CHECKIN_TEMPLATE` and `GOALS_SUMMARY_TEMPLATE` too.
 
 **Going live later:** add a real number that is not registered on the WhatsApp phone app, complete **Business verification**, and get the display name approved. Meta's brand rules don't allow "WhatsApp" in the display name.
 
@@ -221,8 +232,8 @@ npm install
 | `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
 | `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary_v2` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to go back to the older `weekly_summary` (with `SUMMARY_LINK_BUTTON=false`) |
 | `SUMMARY_LINK_BUTTON` | Leave it as `true` | Whether the weekly summary template has the **See your record** link button (1.2). `weekly_summary_v2` does; set `false` only together with `WEEKLY_SUMMARY_TEMPLATE=weekly_summary`, which has no button. Wrong: Meta refuses every summary sent as a template |
-| `GOALS_TEMPLATES` | Leave it as `false` | Whether the two goal templates in 1.2 (`goals_focus`, `goals_checkin`) are approved. `false`: the morning focus and evening check-in go only to members who messaged in the last 24 hours, as plain text. Set `true` only once both templates are **Active**, or those sends fail with 132001 |
-| `GOALS_FOCUS_TEMPLATE`, `GOALS_CHECKIN_TEMPLATE` | Leave them as `goals_focus`, `goals_checkin` | The names of those two templates. Change them only if you named the templates differently |
+| `GOALS_TEMPLATES` | Leave it as `false` | Whether the three goal templates in 1.2 (`goals_focus`, `goals_checkin`, `goals_summary`) are approved. `false`: the morning focus, the evening check-in and the planner-only Sunday summary go only to people who messaged in the last 24 hours, as plain text. Set `true` only once all three templates are **Active**, or those sends fail with 132001 |
+| `GOALS_FOCUS_TEMPLATE`, `GOALS_CHECKIN_TEMPLATE`, `GOALS_SUMMARY_TEMPLATE` | Leave them as `goals_focus`, `goals_checkin`, `goals_summary` | The names of those three templates. Change them only if you named the templates differently |
 | `PUBLIC_URL` | Leave it empty | The app's own address, for the track-record and goals links it sends in the chat (2.4). Empty: locally `http://localhost:8080`; in Azure it's worked out from `CONTAINER_APP_NAME` and `CONTAINER_APP_ENV_DNS_SUFFIX`, which Container Apps sets on every app. Set it only to send links to another address, such as a tunnel to your PC |
 | `TEMPLATE_LANGUAGE` | Leave it as `en` | The language you picked for the template: `en` is *English*, `en_US` is *English (US)*. Must match exactly, or Meta says the template doesn't exist |
 
@@ -397,7 +408,22 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
 - **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
 
-<a id="questions"></a>**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. `help` lists what the number understands. A number in no pact is told so, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+<a id="questions"></a>**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. A number that's in no pact and not on the weekly planner is told it isn't signed up, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+
+<a id="help"></a>**Help.** Daily Reps does two things, the workout pact and the weekly planner, and `help` shows each person the ones they use. `hi`, `hello`, `menu` and `?` get the same reply, since that's what a newcomer usually sends first.
+- **A pact member** gets a short reply with both: *Your workout pact* (the essentials and where today stands, like "Thursday, a workout day: not done yet") and *Your weekly planner* (plan, log, check, and "This week: 2 of 5 goals hit").
+- **Someone on the planner only** gets just the planner part.
+- `help pact` (or `rules`) spells out the deal for that member's pact from its data: which days are required and optional, the stake and charity, when a day closes, every check-in word, and when messages come.
+- `help planner` (or `help goals`) explains plan → log → check, the kinds of goal with an example each, and when the planner's messages come.
+
+<a id="planner-only"></a>**Weekly planner without a pact.** Someone who wants only the weekly goals, without workouts or a stake, can use the planner on its own. You add them on a second setup page:
+1. Open <http://localhost:8080/setup/planner> (or `<API_URL>/setup/planner` in Azure; the pact setup page links to it) and enter the same API key as on `/setup`.
+2. **Add a person**: name, phone with country code, time zone, and when their morning focus may start (default 07:00).
+3. **Ask them to text "hi" to the number.** Nothing is sent to them before that: until the goal templates (1.2) are approved, the app can only message people who wrote in the last 24 hours. Their "hi" gets the planner help.
+
+From then on they get everything in *Weekly goals* above except the workout: planning, logging, `goals`, the goals page, the morning focus and the 21:00 check-in. Instead of the pact's Sunday summary they get a goals-only one on Sunday at 18:00 ("📊 Your week") with a nudge to plan next week. Questions go to the same GPT-5.5 deployment with planner-only instructions and their goals as facts. Pact words like `done`, `swap` or `paid` get a short note that those are for the workout pact.
+
+How it fits together: everyone on the planner is one group with the id `planner`, so their goal weeks, links and AI usage (3.8) work exactly like a pact member's. That id is reserved: a pact named "Planner" gets `planner-pact`. A phone is in one pact **or** on the planner, never both (a pact already includes the planner); the server refuses the second with `409`. Removing someone keeps their goals: add them again under the same name to get them back. The list is one document, `planner:people`, in the Cosmos container `plans`, so it needs no new Azure resource.
 
 Rules the server enforces: a phone can be in only one pact (so a reply always maps to one pact), and two people editing the same pact can't overwrite each other: the second save is refused and the page asks you to reload.
 
@@ -417,7 +443,11 @@ With the in-memory store, pacts and plans are gone when the server restarts. In 
 | `POST /api/pacts/:id/members/:memberId/test-card` | Send that member today's morning card now and wait for Meta. `200 { status: "sent" }`; `409` with a `message` when the week has no plan or the number replied STOP; `502` with Meta's reason when it refused (for example `132001`, the template isn't approved yet) |
 | `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail, exerciseId }], notes }, … sun }, version }` (`version` only when the week exists; `exerciseId` is optional, see 3.7). `409` if it changed in between |
 | `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
-| `GET /api/usage` | What the AI cost this month, per pact and member (3.8). `?month=YYYY-MM` for another month (UTC); `400` if it isn't one |
+| `GET /api/usage` | What the AI cost this month, per pact and member (3.8), with the weekly planner's people as one more group (`id: "planner"`). `?month=YYYY-MM` for another month (UTC); `400` if it isn't one |
+| `GET /api/planner/people` | The weekly planner's people (2.4, Weekly planner without a pact): `{ people: [{ id, name, phone, timeZone, focusTime }], version }`. `version` is missing while nobody has been added |
+| `POST /api/planner/people` | Add one. Body `{ name, phone, timeZone, focusTime, version }` (`focusTime` defaults to `07:00`; `version` as loaded, left out the first time). `201` with `{ person, people, version }`. `409` if the list changed since it was loaded, or (`error: "phone_taken"`) the phone is in a pact or already on the planner |
+| `PUT /api/planner/people/:id` | Change one. Same body. `404` for an unknown id |
+| `DELETE /api/planner/people/:id?version=…` | Remove one; their goals are kept |
 
 <a id="member-pages"></a>Two pages need no key; the signed code in the address is the key, and a wrong or expired one gets a page saying the link has expired:
 
@@ -429,7 +459,7 @@ With the in-memory store, pacts and plans are gone when the server restarts. In 
 
 Only this week and next week can be generated or saved (`400` otherwise).
 
-Invalid input gets `400` with `issues: [{ path, message }]`, where `path` is like `members.0.phone`. A phone already in another pact gets `409` with the same shape.
+Invalid input gets `400` with `issues: [{ path, message }]`, where `path` is like `members.0.phone`. A phone already in another pact or on the weekly planner gets `409` with the same shape.
 
 ### 2.5 Tests
 
@@ -547,9 +577,12 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `goal planning started` / `goal planner asked` / `goal plan proposed` / `goal week set` | app | A member is planning their weekly goals in the chat (2.4, Weekly goals) |
 | `goals updated` / `goal focus queued` / `goal check-in queued` | app | A member logged or changed goals by text; a morning focus or evening check-in was queued (`how`: `text` or `template`). The `tick` line's `result.goals` and `result.goalsCheckIn` count them, and `outsideWindow` counts members skipped for being outside the 24-hour window without the goal templates. `goal intake failed` / `goal planner failed` (error): the model call failed and the member was asked to resend |
 | `goal week saved from the page` | app | A member saved their week on the goals page |
+| `goal summary queued` | app | A planner-only person's Sunday summary went in the outbox. The `tick` line's `result.goalsSummary` counts them (and `outsideWindow`) |
+| `planner person added` / `planner person updated` / `planner person removed` | app | Someone changed the weekly planner's people on `/setup/planner` |
+| `help` | app | Someone asked for help; `topic` is `main`, `pact` or `planner` |
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
-| `message from a number in no pact` | app | Someone not in any pact wrote to the number |
+| `message from a number in no pact` | app | Someone in no pact and not on the weekly planner wrote to the number |
 
 **Terminal (live):**
 ```powershell
@@ -772,6 +805,7 @@ src/
                         workout-page.ts: the Show me how page at /w/<code>;
                         record-page.ts: the track-record page at /me/<code>;
                         goals-page.ts: the goals page at /g/<code> (web/goals.html) and /api/goals/<code>;
+                        planner.ts: the /setup/planner page and /api/planner/people;
                         usage.ts: /api/usage
   pact/                 model.ts: the pact shape and its validation
   card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how, track-record and goals codes;
@@ -781,12 +815,15 @@ src/
   checkin/              model.ts: a day's record (check-in or miss) and the day rules; service.ts: Done / Steps / Swap / Excuse, PAID;
                         record.ts: a member's streaks, rate and every day since the start;
                         score.ts: challenge scores ("score plank 1:35") and personal bests
-  chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions);
-                        coach.ts: GPT-5.5 answers questions from the pact's facts and the recent conversation
+  chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions), for pact
+                        members and planner-only people; help.ts: what "help", "help pact" and "help planner" say;
+                        coach.ts: GPT-5.5 answers questions from the pact's (or the planner's) facts and the recent conversation
+  planner/              model.ts: people on the weekly planner without a pact, shown to the goals code as the pseudo
+                        pact "planner"; directory.ts: finds them by phone
   goals/                model.ts: weekly goals (count, time, days, daily, task, feel, workout) and their progress;
                         planner.ts: GPT plans the week in the chat and reads what members text in;
                         service.ts: the planning conversation, logging and changes, "goals", the morning focus,
-                        the evening check-in, the goals page's reads and saves
+                        the evening check-in, the planner-only Sunday summary, the goals page's reads and saves
   notify/               notifier.ts: text inside the 24-hour window, the approved template outside it
   routine/              service.ts: on each tick, evening reminders, closing days into misses, Sunday summaries
   plan/                 model.ts: one week of workouts; planner.ts: GPT on Azure OpenAI writes it;
@@ -801,6 +838,7 @@ src/
                         model call; report.ts: turns a month into dollars per member (3.8)
   store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins, goals, usage): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
+                        planner.html: the weekly planner's setup page (served at /setup/planner);
                         goals.html: a member's goals page (served at /g/<code>, reads and saves through /api/goals);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)
   icons/                the app icon: icon.svg (page header and browser tab), favicon.ico, apple-touch-icon.png

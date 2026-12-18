@@ -1,3 +1,4 @@
+import type { PlannerPeople, StoredPlannerPeople } from '../planner/model';
 import type { CheckIn } from '../checkin/model';
 import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
@@ -16,6 +17,7 @@ export class MemoryStore implements Store {
   readonly checkIns = new Map<string, CheckIn>();
   readonly goalWeeks = new Map<string, StoredGoalWeek>();
   readonly usage = new Map<string, UsageMonth>();
+  plannerPeople: StoredPlannerPeople | undefined;
   private versions = 0;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -150,6 +152,18 @@ export class MemoryStore implements Store {
   async savePlanning(phone: string, planning: PlanningState | undefined): Promise<void> {
     const { planning: _drop, ...c } = this.contacts.get(phone) ?? { id: phone, optedOut: false };
     this.contacts.set(phone, { ...c, ...(planning ? { planning } : {}) });
+  }
+
+  async getPlannerPeople() {
+    return this.plannerPeople ? structuredClone(this.plannerPeople) : undefined;
+  }
+
+  async savePlannerPeople(people: PlannerPeople, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    if (version === undefined && this.plannerPeople) return 'conflict';
+    if (version !== undefined && !this.plannerPeople) return 'missing';
+    if (version !== undefined && this.plannerPeople!.version !== version) return 'conflict';
+    this.plannerPeople = { people: structuredClone(people.people), version: String(++this.versions) };
+    return 'ok';
   }
 
   async getGoalWeek(id: string) {

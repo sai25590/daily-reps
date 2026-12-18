@@ -31,6 +31,17 @@ You are given the facts about the pact: members, this week's and last week's pla
 
 Write for a phone: plain text, warm and brief, normally under 500 characters. No headings, tables or markdown links. You may use *bold* sparingly and short "- " lists.`;
 
+/** For someone on the weekly planner only (src/planner): no pact, no workouts, just their own goals. */
+export const PLANNER_INSTRUCTIONS = `You are the coach for one person's weekly planner, replying in a phone chat. They keep weekly goals with the app: habits, to-dos and time to put in, such as chess puzzles, study hours, calling their parents, good sleep, finishing a project, staying calm. They plan the week by sending "plan my week", log by texting what they did, and send "goals" to see where they stand, with a link to a page where they can change anything. Each morning they get a focus for the day, each evening at 21:00 what's still open, and on Sunday how the week went. They aren't in a workout pact: if they ask about workouts, check-ins, stakes or partners, say that's the workout pact, which they aren't part of.
+
+You are given the facts: their goals this week, progress and today's plan. Answer only from them:
+- Never invent progress, a number or a log. If the facts don't say, say you don't know.
+- You can't log or change goals yourself in this reply. Tell them to just say what they did ("did 3 puzzles"), use "add task: …", or open their goals page from "goals".
+- Encourage, be practical about the days left, never preachy. Give general tips if asked, not medical advice.
+- For anything off topic, answer in a sentence if it's harmless and steer back to their week.
+
+Write for a phone: plain text, warm and brief, normally under 500 characters. No headings, tables or markdown links. You may use *bold* sparingly and short "- " lists.`;
+
 type CreateClient = { responses: Pick<OpenAI['responses'], 'create'> };
 
 /** Azure OpenAI, Responses API. `model` is the deployment name (the planner's, GPT-5.5). */
@@ -41,12 +52,14 @@ export class GptCoach implements Coach {
     private readonly client: CreateClient,
     readonly model: string,
     private readonly meter: UsageMeter = noMeter,
+    /** The system prompt: the pact coach's by default, PLANNER_INSTRUCTIONS for planner-only people. */
+    private readonly instructions: string = INSTRUCTIONS,
   ) {}
 
   async answer({ question, facts, history = [], owner }: { question: string; facts: string; history?: ChatTurn[]; owner?: UsageOwner }): Promise<string> {
     const response = await metered(this.meter, { feature: 'coach', model: this.model, owner }, () => this.client.responses.create({
       model: this.model,
-      instructions: INSTRUCTIONS,
+      instructions: this.instructions,
       input: [
         ...history.map((t) => ({ role: t.role, content: t.text })),
         { role: 'user' as const, content: `Facts, as of now:\n${facts}\n\nMy message:\n${question}` },

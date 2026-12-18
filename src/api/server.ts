@@ -17,6 +17,8 @@ import { registerPlanRoutes } from './plans';
 import { registerUsageRoutes } from './usage';
 import { registerWebhookRoutes } from './webhook';
 import { registerGoalsPageRoutes } from './goals-page';
+import { registerPlannerRoutes } from './planner';
+import { PlannerDirectory } from '../planner/directory';
 import { registerRecordPageRoutes } from './record-page';
 import { registerWorkoutPageRoutes } from './workout-page';
 import type { GoalService } from '../goals/service';
@@ -30,7 +32,7 @@ declare module 'fastify' {
 export interface ApiDeps {
   config: Pick<Config, 'WHATSAPP_APP_SECRET' | 'WHATSAPP_VERIFY_TOKEN' | 'API_KEY'>;
   runner: Pick<WorkRunner, 'submit' | 'sweep'>;
-  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact' | 'getPlan' | 'listCheckIns' | 'getUsage'>;
+  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact' | 'getPlan' | 'listCheckIns' | 'getUsage' | 'getPlannerPeople' | 'savePlannerPeople'>;
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
@@ -38,7 +40,7 @@ export interface ApiDeps {
    * Weekly goals (src/goals): the morning focus and evening check-in on each tick, the Goals section of the track
    * record, and the goals page (/g/<code>).
    */
-  goals?: Pick<GoalService, 'sendFocus' | 'sendCheckIn' | 'record' | 'view' | 'saveFromPage'>;
+  goals?: Pick<GoalService, 'sendFocus' | 'sendCheckIn' | 'sendSummary' | 'record' | 'view' | 'saveFromPage'>;
   /** The exercise library, for the workout page's animations and the setup page's exercise suggestions. Default: empty. */
   catalog?: Catalog;
   logger: Logger;
@@ -71,6 +73,7 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
   registerUsageRoutes(app, deps);
+  registerPlannerRoutes(app, deps);
   registerWorkoutPageRoutes(app, { links: new WorkoutLinks(deps.config.API_KEY), catalog: deps.catalog ?? Catalog.empty, store: deps.store });
   const goalLinks = new GoalLinks(deps.config.API_KEY);
   registerRecordPageRoutes(app, {
@@ -78,6 +81,7 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
     store: deps.store,
     ...(deps.goals ? { goals: deps.goals, goalsToken: (pactId: string, memberId: string, today: string) => goalLinks.token(pactId, memberId, today) } : {}),
   });
-  if (deps.goals) registerGoalsPageRoutes(app, { links: goalLinks, store: deps.store, goals: deps.goals });
+  const planner = new PlannerDirectory(deps.store);
+  if (deps.goals) registerGoalsPageRoutes(app, { links: goalLinks, findPact: (id) => planner.resolve(id, (x) => deps.store.getPact(x)), goals: deps.goals });
   return app;
 }

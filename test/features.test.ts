@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderRecord } from '../src/api/record-page';
 import { renderWorkout } from '../src/api/workout-page';
 import type { Coach } from '../src/chat/coach';
-import { Conversation, HELP, parseCheer } from '../src/chat/conversation';
+import { Conversation, parseCheer } from '../src/chat/conversation';
+import { pactHelp } from '../src/chat/help';
 import type { CheckIn, CheckInStatus } from '../src/checkin/model';
 import { memberRecord, pactRecords, streakNews } from '../src/checkin/record';
 import { bestOf, formatScore, higherIsBetter, parseScore } from '../src/checkin/score';
@@ -178,8 +179,9 @@ describe('cheers', () => {
     expect(sent.find((s) => s.requestId === 'cheer:c1:ravi')).toMatchObject({ to: RAVI, text: '📣 *Pact update*\n\nSai cheered you on 👏: "you got this"' });
     await say('cheer Hari', 'c2');
     expect(reply('c2')).toContain('Ravi Kumar');
-    expect(HELP).toContain('"cheer"');
-    expect(HELP).toContain('"score 142"');
+    const p = pact();
+    expect(pactHelp(p, p.members[0]!, '2026-12-05')).toContain('"cheer"');
+    expect(pactHelp(p, p.members[0]!, '2026-12-05')).toContain('"score 142"');
   });
 });
 

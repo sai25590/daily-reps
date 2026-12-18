@@ -330,7 +330,7 @@
       const next = { id: g.id, title: g.title, kind: k, target };
       draft.goals[i] = next;
       changed();
-    } }, Object.entries(KINDS).map(([k, label]) => h('option', { value: k, selected: k === g.kind }, label)));
+    } }, Object.entries(KINDS).filter(([k]) => k !== 'workout' || view.hasWorkouts !== false || g.kind === 'workout').map(([k, label]) => h('option', { value: k, selected: k === g.kind }, label)));
     const fields = [field('Title', title), field('Kind', kind)];
     if (g.kind === 'count') {
       fields.push(field('How many this week', h('input', { type: 'number', min: '0', value: g.target, onchange: (e) => set({ target: Number(e.target.value) || 0 }) })));

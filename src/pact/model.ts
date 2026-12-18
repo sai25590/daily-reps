@@ -64,17 +64,21 @@ function isTimeZone(tz: string): boolean {
   }
 }
 
-const phone = z
+/** A phone: E.164 digits, no '+' (spaces, dashes and brackets are dropped). Shared with planner people (src/planner). */
+export const phoneInput = z
   .string()
   .transform((s) => s.replace(/[\s\-()]/g, '').replace(/^\+/, ''))
   .pipe(z.string().regex(/^\d{8,15}$/, 'Enter the number with its country code, digits only, for example 15551234567'));
 
+export const timeZoneInput = z.string().trim().refine(isTimeZone, 'Pick a time zone from the list, for example America/New_York');
+export const clockInput = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM, for example 06:30');
+
 const memberInput = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,40}$/).optional(),
   name: z.string().trim().min(1, 'Enter a name').max(40),
-  phone,
-  timeZone: z.string().trim().refine(isTimeZone, 'Pick a time zone from the list, for example America/New_York'),
-  morningCard: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM, for example 06:30'),
+  phone: phoneInput,
+  timeZone: timeZoneInput,
+  morningCard: clockInput,
   charity: z.object({
     name: z.string().trim().min(1, 'Enter the charity this member\'s partner donates to').max(100),
     url: z

@@ -5,7 +5,8 @@ import { buildServer } from './api/server';
 import { GoalLinks, RecordLinks, WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
 import { Catalog } from './exercise/catalog';
-import { GptCoach, unconfiguredCoach, type Coach } from './chat/coach';
+import { GptCoach, PLANNER_INSTRUCTIONS, unconfiguredCoach, type Coach } from './chat/coach';
+import { PlannerDirectory } from './planner/directory';
 import { GptGoalPlanner, unconfiguredGoalPlanner } from './goals/planner';
 import { GoalService } from './goals/service';
 import { Conversation } from './chat/conversation';
@@ -47,6 +48,9 @@ async function main() {
   // Counts every model call's tokens, per member and pact (src/usage, README 3.8).
   const meter = new StoreUsageMeter(store, logger);
   const coach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL, meter) : unconfiguredCoach;
+  // People on the weekly planner only, without a pact (src/planner, /setup/planner), and their coach.
+  const plannerPeople = new PlannerDirectory(store);
+  const plannerCoach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL, meter, PLANNER_INSTRUCTIONS) : unconfiguredCoach;
   // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
   let conversation: Conversation | undefined;
   let todoConversation: TodoConversation | undefined;
@@ -82,7 +86,10 @@ async function main() {
     logger,
     undefined,
     {
-      ...(config.GOALS_TEMPLATES ? { templates: { focus: config.GOALS_FOCUS_TEMPLATE, checkIn: config.GOALS_CHECKIN_TEMPLATE } } : {}),
+      ...(config.GOALS_TEMPLATES
+        ? { templates: { focus: config.GOALS_FOCUS_TEMPLATE, checkIn: config.GOALS_CHECKIN_TEMPLATE, summary: config.GOALS_SUMMARY_TEMPLATE } }
+        : {}),
+      plannerPact: () => plannerPeople.pact(),
       link: { token: (pact, member, today) => goalLinks.token(pact.id, member.id, today), base },
     },
   );
@@ -96,6 +103,8 @@ async function main() {
     undefined,
     (pact, member) => `${base}/me/${recordToken(pact, member, localDate(new Date(), member.timeZone))}`,
     goals,
+    plannerPeople,
+    plannerCoach,
   );
   const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON }, goals);
 

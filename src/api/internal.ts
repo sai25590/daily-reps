@@ -12,7 +12,7 @@ export function registerInternalRoutes(app: FastifyInstance, { config, runner, p
     }
     const swept = await runner.sweep();
     // Cards are queued after the sweep and sent straight away; a failed send is retried by the next sweep.
-    const result = { ...swept, cards: await cards.sendDue(), ...(goals ? { goals: await goals.sendFocus(), goalsCheckIn: await goals.sendCheckIn() } : {}), routine: await routine.run() };
+    const result = { ...swept, cards: await cards.sendDue(), ...(goals ? { goals: await goals.sendFocus(), goalsCheckIn: await goals.sendCheckIn(), goalsSummary: await goals.sendSummary() } : {}), routine: await routine.run() };
     // Not awaited: writing a week with the AI planner can take a minute, longer than the job should wait.
     void plans.ensureUpcoming().then(
       (planned) => (planned.generated || planned.failed) && req.log.info({ planned }, 'week plans'),

@@ -8,8 +8,10 @@ import type { Notifier } from '../notify/notifier';
 import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf, planId } from '../plan/model';
 import type { ChatTurn, Store } from '../store/types';
-import { GOALS_HELP, type GoalService } from '../goals/service';
+import type { GoalService } from '../goals/service';
+import type { PlannerDirectory } from '../planner/directory';
 import type { Coach } from './coach';
+import { helpTopic, mainHelp, pactHelp, plannerHelp, type HelpTopic } from './help';
 
 /** WhatsApp allows 4096 characters in a text message. */
 const MAX_TEXT = 4000;
@@ -17,16 +19,8 @@ const MAX_TEXT = 4000;
 const HISTORY_TURNS = 6;
 const HISTORY_MS = 12 * 3600_000;
 
-export const HELP = `Here's what I understand:
-- Tap Done, Swap or Excuse on a card, or send "done", "swap" or "excuse" for today.
-- Walked 10,000 steps instead of the workout? Send "steps": it counts as done.
-- Missed a day? Send "paid" once you've donated what you owe.
-- Did a challenge? Send your result, like "score 142", "score plank 1:35" or "score circuit 6:40".
-- Send "cheer" to cheer your partners on, or "cheer Hari you've got this" for one of them.
-- Send "stats" for your track record: your streak, every day since the start, and how the pact is doing.
-${GOALS_HELP}
-- Ask me anything about the pact, like "summarize my week", "how did my partners do?" or "what do I owe?"
-- Send STOP to pause all messages, START to resume.`;
+/** Said to a number that's in no pact and not on the weekly planner. */
+export const NOT_SIGNED_UP = 'This number isn\'t signed up for Daily Reps yet. Ask whoever runs it to add you: to a workout pact, or to the weekly planner.';
 
 type ConversationStore = Pick<Store, 'listPacts' | 'getPlan' | 'listCheckIns' | 'listOwed' | 'getContact' | 'saveChat'>;
 
@@ -52,6 +46,10 @@ export class Conversation {
     private readonly recordLink?: (pact: Pact, member: Member) => string,
     /** Weekly goals beyond the workout (src/goals). Unset: goal messages go to the coach like any other. */
     private readonly goals?: GoalService,
+    /** People on the weekly planner without a pact (src/planner). Unset: only pact members are answered. */
+    private readonly planner?: PlannerDirectory,
+    /** The coach for planner-only people (PLANNER_INSTRUCTIONS). Unset: their questions get help instead. */
+    private readonly plannerCoach?: Coach,
   ) {}
 
   async handle(m: IncomingMessage): Promise<void> {
@@ -60,8 +58,10 @@ export class Conversation {
 
     const found = (await this.store.listPacts()).flatMap((p) => p.members.filter((x) => x.phone === m.from).map((x) => ({ pact: p, member: x })))[0];
     if (!found) {
+      const person = await this.planner?.find(m.from);
+      if (person) return this.handlePlanner(person.pact, person.member, m, log, reply);
       log.info('message from a number in no pact');
-      return reply('This number isn\'t in a workout pact yet. Ask whoever runs your pact to add you on the setup page.');
+      return reply(NOT_SIGNED_UP);
     }
     const { pact, member } = found;
 
@@ -78,8 +78,12 @@ export class Conversation {
     }
 
     const text = m.text?.trim();
-    if (!text) return reply('I can only read text for now. ' + HELP);
-    if (/^(help|\?|menu|commands)$/i.test(text)) return reply(HELP);
+    if (!text) return reply(`I can only read text for now.\n\n${await this.help('main', pact, member)}`);
+    const topic = helpTopic(text);
+    if (topic) {
+      log.info({ pact: pact.id, member: member.id, topic }, 'help');
+      return reply(await this.help(topic, pact, member));
+    }
     const score = parseScore(text);
     if (score) {
       const result = await this.checkIns.score(pact, member, score, m.messageId);
@@ -115,7 +119,7 @@ export class Conversation {
       if (answer !== undefined) return reply(answer);
     }
 
-    if (!this.coach.configured) return reply('I can\'t answer questions yet (no AI model is set up). ' + HELP);
+    if (!this.coach.configured) return reply(`I can't answer questions yet (no AI model is set up).\n\n${await this.help('main', pact, member)}`);
     const contact = await this.store.getContact(m.from);
     const since = this.now().getTime() - HISTORY_MS;
     const history = (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
@@ -132,6 +136,79 @@ export class Conversation {
       answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
     }
     return reply(answer);
+  }
+
+  /**
+   * Someone on the weekly planner only: help, their goals (planning, logging, "goals", changes), and anything else
+   * to the planner coach. The workout pact's words (done, swap, score, paid…) get a short note instead.
+   */
+  private async handlePlanner(pact: Pact, member: Member, m: IncomingMessage, log: Logger, reply: (text: string) => Promise<void>) {
+    const text = m.text?.trim();
+    if (!text) return reply(`I can only read text for now.\n\n${await this.help('main', undefined, member, pact)}`);
+    const topic = helpTopic(text);
+    if (topic) {
+      log.info({ planner: member.id, topic }, 'help');
+      if (topic === 'pact') return reply('You\'re on the weekly planner only, not in a workout pact. Send *help planner* for how the planner works.');
+      return reply(await this.help(topic, undefined, member, pact));
+    }
+    const pactOnly = m.payload || parseCommand(text) || parseScore(text) || isPaidCommand(text) || isStatsCommand(text) || /^(cheer|kudos)\b/i.test(text);
+    if (pactOnly) {
+      return reply('That\'s for the workout pact, and you\'re on the weekly planner only. Tell me what you did in your own words instead, like "did 3 puzzles". Send *help* to see what I can do.');
+    }
+    if (this.goals) {
+      const answer = await this.goals.handle(pact, member, text, m.messageId);
+      if (answer !== undefined) return reply(answer);
+    }
+    if (!this.plannerCoach?.configured || !this.goals) return reply(await this.help('main', undefined, member, pact));
+    const contact = await this.store.getContact(m.from);
+    const since = this.now().getTime() - HISTORY_MS;
+    const history = (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
+    const question = text.slice(0, 1000);
+    const now = this.now();
+    const today = localDate(now, member.timeZone);
+    const goalFacts = await this.goals.facts(pact, member);
+    const facts = [
+      `You are talking with ${member.name}. For them it is now ${weekday(today)} ${today}, ${localTime(now, member.timeZone)}. Their morning focus comes at ${member.morningCard}.`,
+      ...(goalFacts.length ? goalFacts : ['', `${member.name} has no goals for this week yet: suggest sending "plan my week".`]),
+    ].join('\n');
+    let answer: string;
+    try {
+      answer = await this.plannerCoach.answer({ question, facts, history, owner: { pactId: pact.id, memberId: member.id } });
+      log.info({ planner: member.id, chars: answer.length, history: history.length }, 'coach answered');
+      const at = this.now().toISOString();
+      const turns: ChatTurn[] = [...history, { role: 'user', text: question, at }, { role: 'assistant', text: answer.slice(0, 2000), at }];
+      await this.store.saveChat(m.from, turns.slice(-HISTORY_TURNS));
+    } catch (err) {
+      log.error({ err }, 'coach could not answer');
+      answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
+    }
+    return reply(answer);
+  }
+
+  /**
+   * Help for this person: `pact` is their workout pact (unset for someone on the planner only, who passes the
+   * planner's pseudo pact as `plannerPact` for their goals).
+   */
+  private async help(topic: HelpTopic, pact: Pact | undefined, member: Member, plannerPact?: Pact): Promise<string> {
+    const today = localDate(this.now(), member.timeZone);
+    if (topic === 'pact' && pact) return pactHelp(pact, member, today);
+    if (topic === 'planner') return plannerHelp(member, !!pact);
+    const goalsPact = pact ?? plannerPact;
+    const goals = this.goals && goalsPact ? await this.goals.weekLine(goalsPact, member) : 'No goals for this week yet';
+    return mainHelp(member, { goals, ...(pact ? { today: await this.todayLine(pact, member, today) } : {}) }, pact);
+  }
+
+  /** "Thursday, a workout day: not done yet", for help. */
+  private async todayLine(pact: Pact, member: Member, today: string): Promise<string> {
+    if (!pact.startsOn) return 'the pact hasn\'t started yet';
+    if (today < pact.startsOn) return `the pact starts on ${weekday(pact.startsOn)} ${pact.startsOn}`;
+    const mine = (await this.store.listCheckIns(pact.id, mondayOf(today))).filter((c) => c.memberId === member.id);
+    const slot = pact.week[DAYS[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7]!].slot;
+    const required = isRequired(pact, today, mine);
+    const kind = required ? (slot === 'optional' ? 'a swapped-in workout day' : `${slot === 'light' ? 'a light' : slot === 'challenge' ? 'a challenge' : 'a workout'} day`) : 'an optional day, nothing required';
+    const c = mine.find((x) => x.date === today);
+    const state = !c ? (required ? 'not done yet' : '') : ({ done: 'done ✓', steps: 'done with steps ✓', excused: 'excused', swapped: `swapped to ${weekday(c.swappedTo!)}`, missed: 'missed' } as const)[c.status];
+    return `${weekday(today)}, ${kind}${state ? `: ${state}` : ''}`;
   }
 
   /** The reply, and the member's track-record link after it when the day is done, so they can see it updated. */

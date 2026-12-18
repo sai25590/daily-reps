@@ -1,3 +1,4 @@
+import { PlannerDirectory } from '../src/planner/directory';
 import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { registerGoalsPageRoutes } from '../src/api/goals-page';
@@ -88,7 +89,8 @@ describe('the goals page API', () => {
     const env = await setup(at);
     const links = new GoalLinks(testConfig.API_KEY);
     const app = Fastify();
-    registerGoalsPageRoutes(app, { links, store: env.store, goals: env.goals, now: () => at });
+    const planner = new PlannerDirectory(env.store);
+    registerGoalsPageRoutes(app, { links, findPact: (id) => planner.resolve(id, (x) => env.store.getPact(x)), goals: env.goals, now: () => at });
     const token = links.token('crew', 'sai', '2026-12-16');
     const get = async (week?: string) => app.inject({ method: 'GET', url: `/api/goals/${token}${week ? `?week=${week}` : ''}` });
     const put = async (week: string, body: unknown) => app.inject({ method: 'PUT', url: `/api/goals/${token}/weeks/${week}`, payload: body as object });
@@ -239,7 +241,7 @@ describe('the evening check-in', () => {
     expect(await off.goals.sendCheckIn()).toEqual({ queued: 0, outsideWindow: 1 });
     expect(off.sent).toHaveLength(0);
 
-    const on = await setup(pst('2026-12-16', '21:15'), { inWindow: false, messaging: { link: LINK, templates: { focus: 'goals_focus', checkIn: 'goals_checkin' } } });
+    const on = await setup(pst('2026-12-16', '21:15'), { inWindow: false, messaging: { link: LINK, templates: { focus: 'goals_focus', checkIn: 'goals_checkin', summary: 'goals_summary' } } });
     await on.store.saveGoalWeek(goalWeek());
     expect(await on.goals.sendCheckIn()).toEqual({ queued: 1, outsideWindow: 0 });
     const t = on.sent[0]!.template!;
@@ -252,7 +254,7 @@ describe('the evening check-in', () => {
 
 describe('the morning focus with templates', () => {
   it('uses goals_focus outside the window, with no line breaks in its variables', async () => {
-    const { store, goals, sent } = await setup(pst('2026-12-16', '07:00'), { inWindow: false, messaging: { link: LINK, templates: { focus: 'goals_focus', checkIn: 'goals_checkin' } } });
+    const { store, goals, sent } = await setup(pst('2026-12-16', '07:00'), { inWindow: false, messaging: { link: LINK, templates: { focus: 'goals_focus', checkIn: 'goals_checkin', summary: 'goals_summary' } } });
     await store.saveGoalWeek(goalWeek());
     expect(await goals.sendFocus()).toEqual({ queued: 1, outsideWindow: 0 });
     const t = sent[0]!.template!;

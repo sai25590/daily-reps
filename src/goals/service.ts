@@ -6,6 +6,7 @@ import { isRequired, localTime, type CheckIn } from '../checkin/model';
 import type { Logger } from '../logger';
 import type { Notifier, TemplateNotice } from '../notify/notifier';
 import type { Member, Pact } from '../pact/model';
+import { isPlannerPact } from '../planner/model';
 import { addDays, localDate, mondayOf } from '../plan/model';
 import type { ChatTurn, PlanningState, Store } from '../store/types';
 import {
@@ -33,9 +34,14 @@ export interface GoalMessaging {
    * The approved templates for the morning focus and the evening check-in (README 1.2), so they reach members
    * outside the 24-hour window. Unset: both go out as text, and only inside the window.
    */
-  templates?: { focus: string; checkIn: string };
+  templates?: { focus: string; checkIn: string; summary: string };
   /** For links to the member's goals page (`<base>/g/<token>`). Unset: messages carry no link. */
   link?: { token: (pact: Pact, member: Member, today: string) => string; base: string };
+  /**
+   * People on the weekly planner without a pact (src/planner), as one pseudo pact: they get the focus and check-in
+   * like pact members, and a goals-only Sunday summary. Unset or undefined: nobody is.
+   */
+  plannerPact?: () => Promise<Pact | undefined>;
 }
 
 /** A planning conversation left this long is dropped: the next message is read as usual. */
@@ -45,11 +51,10 @@ export const FOCUS_UNTIL = '12:00';
 /** The evening check-in goes out from this local time (an hour after the workout reminder) until CHECKIN_UNTIL. */
 export const CHECKIN_TIME = '21:00';
 export const CHECKIN_UNTIL = '23:00';
+/** Planner-only people get their Sunday summary from this local time until CHECKIN_UNTIL (pact members get theirs in the pact's). */
+export const PLANNER_SUMMARY_TIME = '18:00';
 const HISTORY_TURNS = 6;
 const HISTORY_MS = 12 * 3600_000;
-
-export const GOALS_HELP = `- Send "plan my week" to set your goals for the week with me: habits, things to get done, time to put in. You can add more any day ("add task: send slides by Fri").
-- Then just tell me what you did, like "did 4 puzzles, called mom, studied 1.5h". Send "goals" to see where you stand, with a link to a page where you can change anything.`;
 
 const PLAN_RE = /^(plan|plan (my )?(week|goals)|plan the week|set (my )?goals|new goals|goals plan|let'?s plan)$/;
 const GOALS_RE = /^(my )?(goals|goal status|todo|todos|to-?do list)$/;
@@ -341,6 +346,7 @@ export class GoalService {
       weekStart: ws,
       dates: weekDates(ws),
       editable,
+      hasWorkouts: !isPlannerPact(pact),
       ...(editable ? { editableFrom: ws === thisWeek ? today : ws } : {}),
       goals: week?.goals ?? [],
       days: week?.days ?? {},
@@ -367,6 +373,9 @@ export class GoalService {
     const sent = input.goals.map((g) => g.id).filter(Boolean);
     if (goals.length !== input.goals.length || new Set(sent).size !== sent.length || sent.some((id) => !goals.some((g) => g.id === id))) {
       return { status: 'invalid', error: 'Each goal needs a title and a short id of its own (letters, digits and dashes).' };
+    }
+    if (isPlannerPact(pact) && goals.some((g) => g.kind === 'workout')) {
+      return { status: 'invalid', error: 'A workout goal counts check-ins from a workout pact, and you aren\'t in one. Use a "days" goal instead.' };
     }
 
     const id = goalWeekId(pact.id, member.id, weekStart);
@@ -406,7 +415,7 @@ export class GoalService {
    */
   async sendFocus(): Promise<{ queued: number; outsideWindow: number }> {
     const result = { queued: 0, outsideWindow: 0 };
-    for (const pact of await this.store.listPacts()) {
+    for (const pact of await this.everyone()) {
       for (const member of pact.members) {
         try {
           const now = this.now();
@@ -446,7 +455,7 @@ export class GoalService {
    */
   async sendCheckIn(): Promise<{ queued: number; outsideWindow: number }> {
     const result = { queued: 0, outsideWindow: 0 };
-    for (const pact of await this.store.listPacts()) {
+    for (const pact of await this.everyone()) {
       for (const member of pact.members) {
         try {
           const now = this.now();
@@ -476,6 +485,58 @@ export class GoalService {
       }
     }
     return result;
+  }
+
+  /**
+   * Run by every tick: on Sunday from PLANNER_SUMMARY_TIME (their time), how the week went, for people on the
+   * planner only. Pact members get the same line in the pact's weekly summary (src/routine). Once per person and week.
+   */
+  async sendSummary(): Promise<{ queued: number; outsideWindow: number }> {
+    const result = { queued: 0, outsideWindow: 0 };
+    const pact = await this.messaging.plannerPact?.();
+    for (const member of pact?.members ?? []) {
+      try {
+        const now = this.now();
+        const today = localDate(now, member.timeZone);
+        const time = localTime(now, member.timeZone);
+        if (addDays(mondayOf(today), 6) !== today || time < PLANNER_SUMMARY_TIME || time >= CHECKIN_UNTIL) continue;
+        const weekStart = mondayOf(today);
+        const id = `goalsummary:${pact!.id}:${member.id}:${weekStart}`;
+        if (await this.store.getWork('outbox', id)) continue;
+        const line = await this.summaryLine(pact!, member, weekStart);
+        const text = line
+          ? `📊 *Your week*\n\n🎯 Goals: ${line}\n\nSend *plan my week* to set next week's goals.`
+          : '📊 *Your week*\n\nNo goals this week. Send *plan my week* to set next week\'s: habits, to-dos, time to put in.';
+        // Template `goals_summary` (README 1.2): {{1}} the name, {{2}} how the week went; button: the goals page.
+        const how = await this.deliver(id, pact!, member, today, text, this.messaging.templates?.summary, [
+          param(member.name, 40, 'there'),
+          param(line ?? 'no goals set this week', 450, 'no goals set this week'),
+        ]);
+        if (how === 'outside') {
+          result.outsideWindow++;
+          continue;
+        }
+        result.queued++;
+        this.logger.info({ pact: pact!.id, member: member.id, week: weekStart, how }, 'goal summary queued');
+      } catch (err) {
+        this.logger.error({ err, member: member.id }, 'goal summary failed; the next tick retries');
+      }
+    }
+    return result;
+  }
+
+  /** For help: "This week: 2 of 5 goals hit", or that there are none yet. */
+  async weekLine(pact: Pact, member: Member): Promise<string> {
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(this.today(member))));
+    if (!week?.goals.length) return 'No goals for this week yet';
+    const p = await this.progress(pact, member, week);
+    return `This week: ${p.filter((x) => x.hit).length} of ${p.length} goals hit`;
+  }
+
+  /** Every pact, and the planner's pseudo pact when anyone is on it: for the morning focus and evening check-in. */
+  private async everyone(): Promise<Pact[]> {
+    const planner = await this.messaging.plannerPact?.();
+    return [...(await this.store.listPacts()), ...(planner ? [planner] : [])];
   }
 
   /**
@@ -541,6 +602,8 @@ export interface GoalsView {
   /** Unset when the week isn't stored yet. Sent back with a save. */
   version?: string;
   progress: { goalId: string; label: string; ratio: number; hit: boolean }[];
+  /** False for someone on the planner only: no pact, so no workout goal. */
+  hasWorkouts: boolean;
   /** Earlier weeks with goals, newest first. */
   weeks: { weekStart: string; hit: number; total: number }[];
 }

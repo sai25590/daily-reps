@@ -3,14 +3,15 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { GOALS_LINK_DAYS, type GoalLinks } from '../card/link';
 import type { GoalService } from '../goals/service';
-import type { Store } from '../store/types';
+import type { Pact } from '../pact/model';
 
 // web/goals.html sits at the project root, next to src/ and dist/ (the Dockerfile copies web/).
 const GOALS_PAGE = join(__dirname, '..', '..', 'web', 'goals.html');
 
 export interface GoalsPageDeps {
   links: GoalLinks;
-  store: Pick<Store, 'getPact'>;
+  /** A pact by id, the weekly planner's pseudo pact (src/planner) included. */
+  findPact: (id: string) => Promise<Pact | undefined>;
   goals: Pick<GoalService, 'view' | 'saveFromPage'>;
   now?: () => Date;
 }
@@ -39,7 +40,7 @@ export function registerGoalsPageRoutes(app: FastifyInstance, deps: GoalsPageDep
   const resolve = async (token: string) => {
     const link = deps.links.read(token, now().toISOString().slice(0, 10));
     if (!link) return undefined;
-    const pact = await deps.store.getPact(link.pactId);
+    const pact = await deps.findPact(link.pactId);
     const member = pact?.members.find((m) => m.id === link.memberId);
     return pact && member ? { pact, member } : undefined;
   };
