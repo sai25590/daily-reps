@@ -1,10 +1,13 @@
 import type OpenAI from 'openai';
 import type { ChatTurn } from '../store/types';
+import { metered, noMeter, type UsageMeter } from '../usage/meter';
+import type { UsageOwner } from '../usage/model';
 
 /** Answers a member's question in the chat, from the pact's facts. */
 export interface Coach {
   readonly configured: boolean;
-  answer(input: { question: string; facts: string; history?: ChatTurn[] }): Promise<string>;
+  /** `owner`: who the call's tokens are charged to (src/usage). */
+  answer(input: { question: string; facts: string; history?: ChatTurn[]; owner?: UsageOwner }): Promise<string>;
 }
 
 export const unconfiguredCoach: Coach = {
@@ -37,10 +40,11 @@ export class GptCoach implements Coach {
   constructor(
     private readonly client: CreateClient,
     readonly model: string,
+    private readonly meter: UsageMeter = noMeter,
   ) {}
 
-  async answer({ question, facts, history = [] }: { question: string; facts: string; history?: ChatTurn[] }): Promise<string> {
-    const response = await this.client.responses.create({
+  async answer({ question, facts, history = [], owner }: { question: string; facts: string; history?: ChatTurn[]; owner?: UsageOwner }): Promise<string> {
+    const response = await metered(this.meter, { feature: 'coach', model: this.model, owner }, () => this.client.responses.create({
       model: this.model,
       instructions: INSTRUCTIONS,
       input: [
@@ -49,7 +53,7 @@ export class GptCoach implements Coach {
       ],
       reasoning: { effort: 'low' },
       max_output_tokens: 4000,
-    });
+    }));
     const text = response.output_text?.trim();
     if (response.status !== 'completed' || !text) throw new Error(`coach answer ${response.status ?? 'empty'}`);
     return text;

@@ -147,6 +147,7 @@ export class GoalService {
         lastWeek: await this.lastWeek(pact, member, planning.weekStart),
         ...(current ? { current: { goals: current.goals, days: current.days } } : {}),
         turns,
+        owner: { pactId: pact.id, memberId: member.id },
       });
     } catch (err) {
       this.logger.error({ err, pact: pact.id, member: member.id }, 'goal planner failed');
@@ -198,6 +199,7 @@ export class GoalService {
         current: { goals: week?.goals ?? [], days: week?.days ?? {} },
         message: text.slice(0, 1500),
         history,
+        owner: { pactId: pact.id, memberId: member.id },
       });
     } catch (err) {
       this.logger.error({ err, pact: pact.id, member: member.id }, 'goal intake failed');

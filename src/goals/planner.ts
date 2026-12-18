@@ -2,6 +2,8 @@ import type OpenAI from 'openai';
 import { zodTextFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 import type { ChatTurn } from '../store/types';
+import { metered, noMeter, type UsageMeter } from '../usage/meter';
+import type { UsageOwner } from '../usage/model';
 import { GOAL_KINDS, tidyDays, tidyGoals, weekDates, type Goal, type PlanItem } from './model';
 
 /** The AI side of goals: planning a week in a short conversation, and reading what a member texts in. */
@@ -25,6 +27,8 @@ export interface PlanInput {
   /** The goals and days as they stand (a proposal being changed, or this week's when re-planning). */
   current?: { goals: Goal[]; days: Record<string, PlanItem[]> };
   turns: ChatTurn[];
+  /** Who the call's tokens are charged to (src/usage). */
+  owner?: UsageOwner;
 }
 
 export type PlanResult =
@@ -44,6 +48,8 @@ export interface IntakeInput {
   current: { goals: Goal[]; days: Record<string, PlanItem[]> };
   message: string;
   history: ChatTurn[];
+  /** Who the call's tokens are charged to (src/usage). */
+  owner?: UsageOwner;
 }
 
 export interface IntakeResult {
@@ -160,11 +166,12 @@ export class GptGoalPlanner implements GoalPlanner {
   constructor(
     private readonly client: ParseClient,
     readonly model: string,
+    private readonly meter: UsageMeter = noMeter,
   ) {}
 
   async plan(input: PlanInput): Promise<PlanResult> {
     const dates = weekDates(input.weekStart).filter((d) => d >= input.from);
-    const res = await this.client.responses.parse({
+    const res = await metered(this.meter, { feature: 'goal-plan', model: this.model, owner: input.owner }, () => this.client.responses.parse({
       model: this.model,
       instructions: PLAN,
       input: [
@@ -186,7 +193,7 @@ ${input.current ? `The goals as they stand now:\n${listGoals(input.current.goals
       reasoning: { effort: 'medium' },
       max_output_tokens: 12000,
       text: { format: zodTextFormat(planOut, 'goal_plan') },
-    });
+    }));
     const out = res.output_parsed;
     if (res.status !== 'completed' || !out) throw new Error(`goal plan ${res.status ?? 'empty'}`);
     if (out.status === 'ask' && out.questions.trim()) return { status: 'ask', questions: out.questions.trim() };
@@ -195,7 +202,7 @@ ${input.current ? `The goals as they stand now:\n${listGoals(input.current.goals
   }
 
   async intake(input: IntakeInput): Promise<IntakeResult> {
-    const res = await this.client.responses.parse({
+    const res = await metered(this.meter, { feature: 'goal-intake', model: this.model, owner: input.owner }, () => this.client.responses.parse({
       model: this.model,
       instructions: INTAKE,
       input: [
@@ -220,7 +227,7 @@ ${input.message}`,
       reasoning: { effort: 'low' },
       max_output_tokens: 8000,
       text: { format: zodTextFormat(intakeOut, 'goal_intake') },
-    });
+    }));
     const out = res.output_parsed;
     if (res.status !== 'completed' || !out) throw new Error(`goal intake ${res.status ?? 'empty'}`);
     if (!out.handled) return { handled: false, logs: [], reply: '' };

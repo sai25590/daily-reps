@@ -14,6 +14,7 @@ import { registerInternalRoutes } from './internal';
 import { registerNotificationRoutes } from './notifications';
 import { registerPactRoutes } from './pacts';
 import { registerPlanRoutes } from './plans';
+import { registerUsageRoutes } from './usage';
 import { registerWebhookRoutes } from './webhook';
 import { registerGoalsPageRoutes } from './goals-page';
 import { registerRecordPageRoutes } from './record-page';
@@ -29,7 +30,7 @@ declare module 'fastify' {
 export interface ApiDeps {
   config: Pick<Config, 'WHATSAPP_APP_SECRET' | 'WHATSAPP_VERIFY_TOKEN' | 'API_KEY'>;
   runner: Pick<WorkRunner, 'submit' | 'sweep'>;
-  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact' | 'getPlan' | 'listCheckIns'>;
+  store: Pick<Store, 'listPacts' | 'getPact' | 'createPact' | 'replacePact' | 'deletePact' | 'getPlan' | 'listCheckIns' | 'getUsage'>;
   plans: Pick<PlanService, 'planner' | 'weeks' | 'get' | 'generate' | 'saveEdited' | 'ensureUpcoming'>;
   cards: Pick<CardService, 'sendDue' | 'sendTest'>;
   routine: Pick<RoutineService, 'run'>;
@@ -69,6 +70,7 @@ export function buildServer(deps: ApiDeps): FastifyInstance {
   registerPactRoutes(app, deps);
   registerPlanRoutes(app, deps);
   registerCardRoutes(app, deps);
+  registerUsageRoutes(app, deps);
   registerWorkoutPageRoutes(app, { links: new WorkoutLinks(deps.config.API_KEY), catalog: deps.catalog ?? Catalog.empty, store: deps.store });
   const goalLinks = new GoalLinks(deps.config.API_KEY);
   registerRecordPageRoutes(app, {

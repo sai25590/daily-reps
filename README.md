@@ -388,6 +388,7 @@ The page only calls the JSON endpoints below, so you can also script them. All n
 | `POST /api/pacts/:id/members/:memberId/test-card` | Send that member today's morning card now and wait for Meta. `200 { status: "sent" }`; `409` with a `message` when the week has no plan or the number replied STOP; `502` with Meta's reason when it refused (for example `132001`, the template isn't approved yet) |
 | `PUT /api/pacts/:id/plans/:monday` | Save a week by hand. Body `{ days: { mon: { title, minutes, exercises: [{ name, detail, exerciseId }], notes }, … sun }, version }` (`version` only when the week exists; `exerciseId` is optional, see 3.7). `409` if it changed in between |
 | `GET /api/exercises` | The exercise library (3.7): `{ exercises: [{ id, name, category }] }`. Empty until it's imported |
+| `GET /api/usage` | What the AI cost this month, per pact and member (3.8). `?month=YYYY-MM` for another month (UTC); `400` if it isn't one |
 
 Two pages need no key; the signed code in the address is the key, and a wrong or expired one gets a page saying the link has expired:
 
@@ -510,6 +511,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `test card sent` | app | **Send a test card** worked |
 | `day missed` | app | A required day closed with nothing logged; an IOU was recorded and everyone was told |
 | `paid` | app | A member sent PAID. `changed: false` when they owed nothing |
+| `model usage` | app | One call to the AI model: `feature`, `model`, `pact`, `member` and its tokens (3.8). `could not record model usage` means the count was lost, not the reply |
 | `evening reminder queued` / `weekly summary queued` | app | The 20:00 reminder or the Sunday summary was put in the outbox. The `tick` line's `result.routine` counts reminders, misses and summaries |
 | `routine failed for a member; the next tick retries` | app | Closing days, a reminder or a summary failed for one member; `err` says why |
 | `score` / `cheer` / `record link sent` | app | A member sent a challenge score, a cheer, or `stats` (2.4) |
@@ -583,7 +585,7 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 | `gpt-image-2.5-sunburst` | Draws the middle pose for each exercise animation (3.7), only when you run that script on your PC. The app never calls it. About one image a minute; billed per image |
 
 - **Why Azure OpenAI and not Claude:** Claude on Azure is sold through Azure Marketplace, which Visual Studio (credit) subscriptions can't buy from. Azure OpenAI is sold by Microsoft directly, so it runs on your credits.
-- **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, and an answer in the chat about as much, so it's small, but check current prices on the Azure OpenAI pricing page. The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
+- **Cost:** pay per token, taken from your monthly credits; an idle deployment costs nothing. A week's plan is a few thousand tokens, and an answer in the chat about as much, so it's small. The app counts every call's tokens and what they cost, per member (3.8). The deployment's *capacity* (50) is a rate limit in thousands of tokens per minute, not something you pay for.
 - **No keys.** Key sign-in is turned off on the resource. The app signs in with its managed identity (role *Cognitive Services OpenAI User*, only allowed to call models); provisioning gives you the same role, for local runs.
 - **US only:** the deployments are *Data Zone Standard*, so requests are processed inside the US data zone.
 
@@ -641,6 +643,49 @@ The text comes from `gpt-5.5` (the planner's model), which rewrites the dataset'
 
 Plans made before the import have no library ids, so their page shows no animations. Regenerate a week, or retype an exercise as its library name, to add them.
 
+### 3.8 What the AI costs, per member
+
+Every call the app makes to the model is counted, so you can see what each member costs and, later, set limits per member. Four things call the model:
+
+| Feature | When | Charged to |
+|---|---|---|
+| `coach` | A member asks a question in the chat | That member |
+| `goal-plan` | A member plans their week of goals ("plan my week") | That member |
+| `goal-intake` | A member texts in what they did, or a change to their goals | That member |
+| `week-plan` | The weekly workout plan is written (on a tick, or **Generate** on the setup page) | The pact: split evenly across its members |
+
+**What's recorded.** Each answer from Azure OpenAI says how many tokens it used: *input* (what was sent: the instructions, the pact's facts, the recent chat), the part of the input that was *cached* (sent recently, so it costs a tenth), and *output* (what the model wrote, including its hidden *reasoning*). The app adds these up per member, per feature and per day, in one document per pact per month (UTC months, like the Azure bill), in the `plans` Cosmos container with the id `usage:<pact id>:<YYYY-MM>`. It stores tokens, never dollars, so a price change doesn't rewrite past months. Calls that came back incomplete or refused are counted too (`failed`), because Azure bills their tokens all the same. Nothing members wrote is copied into it: only the counts.
+
+**What it costs.** Dollars are worked out when you look, from the price table in `src/usage/model.ts`. It holds the list prices (US dollars per million tokens) for the app's deployment, `gpt-5.5` on *Data Zone Standard* in eastus2: input $5.50, cached input $0.55, output $33. Visual Studio credits are charged at list price. A model with no price there is counted but shows in the report's `unpriced`.
+
+To check the prices, or to add a new one when Microsoft changes them, ask Azure's public price list (no sign-in needed):
+
+```powershell
+$f = "armRegionName eq 'eastus2' and contains(meterName, '5.5')"
+(Invoke-RestMethod ("https://prices.azure.com/api/retail/prices?`$filter=" + [uri]::EscapeDataString($f))).Items |
+  Select-Object meterName, retailPrice | Format-Table
+```
+
+The rows for this deployment have **`Dz`** (Data Zone) and **`ShortCo`** (short context) in their name: `inp` is input, `cd inp` cached input, `opt` output. A new price gets a new entry with the date it starts (`since`); older months keep the old one.
+
+**See it.** `GET /api/usage` with the `x-api-key` header (`API_KEY`) gives this month; `?month=2026-11` an earlier one:
+
+```powershell
+$apiUrl = (azd env get-value API_URL)   # Azure; http://localhost:8080 for npm run dev
+$apiKey = (Select-String -Path .env -Pattern '^API_KEY=(.*)').Matches[0].Groups[1].Value   # from .env, not printed
+$u = Invoke-RestMethod -Uri "$apiUrl/api/usage" -Headers @{ 'x-api-key' = $apiKey }
+$u.pacts | ForEach-Object { $_.members } | Select-Object name, cost, share | Format-Table
+$u.total
+```
+
+For each pact it lists every member with `own` (their own calls, by feature: calls, failed, tokens and cost), `share` (their part of the pact's weekly plan) and `cost` (both together), plus the pact's `shared` cost and the month's `total`. Someone removed from a pact still shows, as *(removed)*, with what they used before.
+
+**Check it against the bill.** Once a month, compare `total.cost` with **Cost Management** in the Azure portal, filtered to the `oai-*` resource. They should be within a few percent. The bill can be higher because it also has calls the app doesn't count: `npm run dev` with `AZURE_OPENAI_ENDPOINT` set (those go to the in-memory store), the scripts in 3.7, and the image model. A bigger gap means a model call that isn't metered.
+
+Each call is also logged as `model usage`, with the pact and member ids, the feature and the tokens (3.5), so single calls can be found in Log Analytics.
+
+The Meta side is not counted: Meta charges per template message only once a payment method is added in WhatsApp Manager. Limits per member are not built yet; this is the data they'll be based on.
+
 ## 4. CI/CD (GitHub Actions)
 
 For an animated walkthrough of the pipeline (push to main, pull requests, failing tests, OIDC sign-in, provisioning, rollback), open [docs/cicd.html](docs/cicd.html) in a browser.
@@ -697,7 +742,8 @@ src/
                         cards.ts: the test card; icons.ts: /favicon.ico and /icons/*;
                         workout-page.ts: the Show me how page at /w/<code>;
                         record-page.ts: the track-record page at /me/<code>;
-                        goals-page.ts: the goals page at /g/<code> (web/goals.html) and /api/goals/<code>
+                        goals-page.ts: the goals page at /g/<code> (web/goals.html) and /api/goals/<code>;
+                        usage.ts: /api/usage
   pact/                 model.ts: the pact shape and its validation
   card/                 card.ts: fills the workout_card_v2 template; link.ts: the signed Show me how, track-record and goals codes;
                         service.ts: whose card is due on each tick, test sends
@@ -722,7 +768,9 @@ src/
                         runner.ts: run items now, retry pending ones on a sweep, give up after 5 tries
   whatsapp/             Graph API client (retry/backoff), webhook types, signature check;
                         lines.ts: the two numbers (workouts, to-do) and per-number contact ids
-  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins, goals): memory | Cosmos DB
+  usage/                model.ts: tokens per member and pact per month, and the price table; meter.ts: counts each
+                        model call; report.ts: turns a month into dollars per member (3.8)
+  store/                Store interface (inbox, outbox, statuses, contacts, pacts, plans, check-ins, goals, usage): memory | Cosmos DB
 web/                    setup.html: the pact setup page (plain HTML + script, served at /setup);
                         goals.html: a member's goals page (served at /g/<code>, reads and saves through /api/goals);
                         privacy.html: the privacy policy Meta asks for (served at /privacy)

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Catalog } from '../exercise/catalog';
 import { DAYS, type Day, type Pact } from '../pact/model';
 import { addDays, mondayOf, type PlannedDay, type WeekPlan } from './model';
+import { metered, noMeter, type UsageMeter } from '../usage/meter';
 
 /** Writes one week of workouts for a pact. */
 export interface Planner {
@@ -93,6 +94,7 @@ export class GptPlanner implements Planner {
     private readonly client: ParseClient,
     readonly model: string,
     private readonly catalog: Catalog = Catalog.empty,
+    private readonly meter: UsageMeter = noMeter,
   ) {}
 
   async planWeek({ pact, weekStart, recent, scores = [] }: { pact: Pact; weekStart: string; recent: WeekPlan[]; scores?: string[] }) {
@@ -108,7 +110,8 @@ export class GptPlanner implements Planner {
       : 'None: this is the first week.';
     const n = weekNumber(pact.startsOn, weekStart);
 
-    const response = await this.client.responses.parse({
+    // The week is the pact's: its cost is shared by the members.
+    const response = await metered(this.meter, { feature: 'week-plan', model: this.model, owner: { pactId: pact.id } }, () => this.client.responses.parse({
       model: this.model,
       instructions: SYSTEM,
       input: `Plan the week starting Monday ${weekStart} for a pact of ${pact.members.length} people.${n ? ` This is week ${n} of the pact.` : ''}
@@ -131,7 +134,7 @@ ${libraryText(this.catalog)}`,
       reasoning: { effort: 'high' },
       max_output_tokens: 16000,
       text: { format: zodTextFormat(weekOutput, 'week_plan') },
-    });
+    }));
 
     const refused = response.output.some((o) => o.type === 'message' && o.content.some((c) => c.type === 'refusal'));
     if (refused) throw new PlannerError('The AI planner declined to write this plan. Try again, or write it by hand.', 502);

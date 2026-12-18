@@ -2,6 +2,7 @@ import type { CheckIn } from '../checkin/model';
 import type { GoalWeek, StoredGoalWeek } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
+import { addUsage, emptyUsageMonth, usageId, type UsageEntry, type UsageMonth } from '../usage/model';
 import type { Box, ChatTurn, ContactRecord, MessageRecord, PlanningState, Store, WorkItem, WorkResult } from './types';
 import { applyStatus, claimable } from './types';
 
@@ -14,6 +15,7 @@ export class MemoryStore implements Store {
   readonly plans = new Map<string, StoredWeekPlan>();
   readonly checkIns = new Map<string, CheckIn>();
   readonly goalWeeks = new Map<string, StoredGoalWeek>();
+  readonly usage = new Map<string, UsageMonth>();
   private versions = 0;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -184,5 +186,15 @@ export class MemoryStore implements Store {
 
   async listCheckIns(pactId: string, weekStart: string): Promise<CheckIn[]> {
     return [...this.checkIns.values()].filter((c) => c.pactId === pactId && c.weekStart === weekStart).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  async addUsage(e: UsageEntry): Promise<void> {
+    const month = e.at.slice(0, 7);
+    const id = usageId(e.owner.pactId, month);
+    this.usage.set(id, addUsage(this.usage.get(id) ?? emptyUsageMonth(e.owner.pactId, month), e));
+  }
+
+  async getUsage(pactId: string, month: string): Promise<UsageMonth | undefined> {
+    return this.usage.get(usageId(pactId, month));
   }
 }
