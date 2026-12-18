@@ -6,7 +6,7 @@ import type { Coach } from '../src/chat/coach';
 import { Conversation, HELP, isStatsCommand } from '../src/chat/conversation';
 import type { CheckIn, CheckInStatus } from '../src/checkin/model';
 import { memberRecord } from '../src/checkin/record';
-import { CheckInService } from '../src/checkin/service';
+import { CHEERS, CheckInService, cheerLine } from '../src/checkin/service';
 import { loadConfig, publicUrl } from '../src/config';
 import { Notifier } from '../src/notify/notifier';
 import { DEFAULT_WEEK, type Pact } from '../src/pact/model';
@@ -169,6 +169,40 @@ describe('sending the link', () => {
       const buttons = (toRavi.template!.components as Array<{ type: string; sub_type?: string; index?: string; parameters: Array<{ text?: string }> }>).filter((c) => c.type === 'button');
       expect(buttons).toEqual(button ? [{ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: 'ravi-2026-12-13' }] }] : []);
     }
+  });
+
+  it('ends a Done, Steps or score reply with the link and a cheer, but not a swap or excuse', async () => {
+    const at = pst('2026-12-09', '10:00'); // Wednesday
+    const { sent, enqueue, notifier, coach, store } = await setup(at);
+    const link = (p: Pact, m: { id: string }) => `https://app.example/me/${p.id}-${m.id}`;
+    const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, link);
+    const say = (text: string, id: string, from = '15550000001') => conversation.handle({ messageId: id, from, type: 'text', text });
+    const toMe = () => sent.filter((s) => s.requestId.startsWith('reply:')).at(-1)!.text!;
+
+    await say('done', 'd1');
+    expect(toMe()).toMatch(/^Logged ✅ Wednesday is done\. Nice work, Sai\. That's 1 of 5 required days done this week\.\n\n🎉 Your first workout is in the books\. Great start!\n\n📈 Your track record: https:\/\/app\.example\/me\/crew-sai$/);
+    await say('done', 'd2'); // already done: still the link
+    expect(toMe()).toContain('already logged as done ✅\n\n📈 Your track record: https://app.example/me/crew-sai');
+
+    await say('excuse', 'r1', '15550000002');
+    expect(toMe()).not.toContain('track record');
+    await say('score 30', 'r2', '15550000002');
+    expect(toMe()).toContain('📈 Your track record: https://app.example/me/crew-ravi');
+  });
+
+  it('picks the cheer from what stands out in the record', () => {
+    const r = memberRecord(pact(), pact().members[0]!, SAI_DAYS, pst('2026-12-09', '10:00'));
+    const ctx = { firstToday: false, weekComplete: false, seed: 'sai:2026-12-09' };
+    expect(cheerLine({ ...r, workouts: 1 }, { ...ctx, weekComplete: true })).toContain('first workout');
+    expect(cheerLine(r, { ...ctx, weekComplete: true, firstToday: true })).toContain('full week');
+    expect(cheerLine({ ...r, workouts: 25 }, { ...ctx, firstToday: true })).toContain('workout number 25');
+    expect(cheerLine({ ...r, workouts: 200 }, ctx)).toContain('workout number 200');
+    expect(cheerLine(r, { ...ctx, firstToday: true })).toContain('first in the pact');
+    const ordinary = [...Array(40)].map((_, i) => cheerLine(r, { ...ctx, seed: `sai:${i}` }));
+    expect(new Set(ordinary).size).toBeGreaterThan(3); // it varies from day to day
+    expect(ordinary.every((l) => CHEERS.includes(l) || l === "💪 That's 4 workouts since you started.")).toBe(true); // 60%: no rate line
+    expect(cheerLine(r, ctx)).toBe(cheerLine(r, ctx)); // and is the same for the same day
+    expect(cheerLine(undefined, ctx)).toBeTruthy(); // a pact that hasn't started
   });
 
   it('numbers quick replies after a link button', async () => {

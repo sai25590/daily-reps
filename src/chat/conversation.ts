@@ -1,4 +1,4 @@
-import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInService } from '../checkin/service';
+import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInResult, type CheckInService } from '../checkin/service';
 import { DAY_CLOSES, formatMoney, isRequired, localTime, payee, swappedInto, type CheckIn } from '../checkin/model';
 import { RECORD_LINK_DAYS } from '../card/link';
 import { formatScore, parseScore } from '../checkin/score';
@@ -72,7 +72,7 @@ export class Conversation {
       const date = tapped?.date ?? localDate(this.now(), member.timeZone);
       const result = await this.checkIns.checkIn(pact, member, action, date, tapped ? 'button' : 'text', m.messageId);
       log.info({ pact: pact.id, member: member.id, action, date, changed: !!result.news }, 'check-in');
-      await reply(result.reply);
+      await reply(this.withRecord(pact, member, result));
       if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
       return;
     }
@@ -84,7 +84,7 @@ export class Conversation {
     if (score) {
       const result = await this.checkIns.score(pact, member, score, m.messageId);
       log.info({ pact: pact.id, member: member.id, score }, 'score');
-      await reply(result.reply);
+      await reply(this.withRecord(pact, member, result));
       if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
       return;
     }
@@ -132,6 +132,11 @@ export class Conversation {
       answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
     }
     return reply(answer);
+  }
+
+  /** The reply, and the member's track-record link after it when the day is done, so they can see it updated. */
+  private withRecord(pact: Pact, member: Member, result: CheckInResult): string {
+    return result.record && this.recordLink ? `${result.reply}\n\n📈 Your track record: ${this.recordLink(pact, member)}` : result.reply;
   }
 
   /** Tell the other members: as text if they wrote in the last 24 hours, else with the partner_update template. */
