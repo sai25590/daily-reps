@@ -2,7 +2,7 @@ import { DAYS, type Member, type Pact } from '../pact/model';
 import { addDays, localDate, mondayOf } from '../plan/model';
 import type { Store } from '../store/types';
 import { checkInId, dayOf, DAY_CLOSES, formatMoney, isDone, isOpen, isRequired, payee, swappedInto, type CheckIn } from './model';
-import { allCheckIns, memberRecord, streakNews } from './record';
+import { allCheckIns, memberRecord, streakNews, type MemberRecord } from './record';
 import { beats, bestOf, formatScore, sameKind, type Score } from './score';
 
 export type CheckInAction = 'done' | 'steps' | 'swap' | 'excuse';
@@ -17,6 +17,8 @@ export interface CheckInResult {
   reply: string;
   /** Set when something changed: what to tell the rest of the pact. */
   news?: string;
+  /** The day is done (now or already): the reply ends with the member's track-record link, so they see it updated. */
+  record?: true;
 }
 
 /** Parses a button payload from a morning card or evening reminder, e.g. `done:2026-12-07`. */
@@ -82,17 +84,19 @@ export class CheckInService {
       });
 
     if (action === 'done' || action === 'steps') {
-      if (isDone(existing) && !repeat) return { reply: `${day} is already logged as done ✅` };
+      if (isDone(existing) && !repeat) return { reply: `${day} is already logged as done ✅`, record: true };
       if (!repeat) await record(action);
       const progress = await this.progress(pact, member, weekStart);
       const what = swappedHere ? `${day} (your swapped workout from ${weekday(swappedHere.date)})` : day;
       const how = action === 'steps' ? ' with 10,000 steps 🚶' : '';
-      const streak = required ? await this.streak(pact, member, date) : undefined;
+      const { streak, cheer } = await this.celebrate(pact, member, date, required ? progress : undefined);
+      const first = required
+        ? `Logged ✅ ${what} is done${how}. Nice work, ${member.name}. ${progress.line}`
+        : `Logged ✅ ${day} is optional, so this one is a bonus${how}. Nice work, ${member.name}.`;
       return {
-        reply: required
-          ? `Logged ✅ ${what} is done${how}. Nice work, ${member.name}. ${progress}${streak ? `\n\n${streak.reply}` : ''}`
-          : `Logged ✅ ${day} is optional, so this one is a bonus${how}. Nice work, ${member.name}.`,
+        reply: [first, streak?.reply ?? cheer].filter(Boolean).join('\n\n'),
         news: `${member.name} finished ${what}${action === 'steps' ? ' with 10,000 steps 🚶' : ' ✅'}${required ? '' : ' (a bonus on an optional day)'}${streak ? `, ${streak.news}` : ''}`,
+        record: true,
       };
     }
 
@@ -166,20 +170,41 @@ export class CheckInService {
     return {
       reply: `Scored 📊 ${shown} for ${what}. ${verdict}${newlyDone ? ` ${day} is logged as done ✅` : ''}${streak ? `\n\n${streak.reply}` : ''}`,
       news: `${member.name} scored ${shown} on ${what}${best && isBest ? ' 🏆 a new personal best' : ''}${streak ? `, ${streak.news}` : ''}`,
+      record: true,
     };
   }
 
   /** A streak milestone or new best that logging `date` just reached, as a line for them and one for the pact. */
   private async streak(pact: Pact, member: Member, date: string): Promise<{ reply: string; news: string } | undefined> {
+    return (await this.records(pact, member, date))?.streak;
+  }
+
+  /** Their record before and after `date` was logged, and the streak news between them. */
+  private async records(pact: Pact, member: Member, date: string) {
     if (!pact.startsOn) return undefined;
     const started = { ...pact, startsOn: pact.startsOn };
     const now = this.now();
     const mine = (await allCheckIns(this.store, pact.id, pact.startsOn, localDate(now, member.timeZone))).filter((c) => c.memberId === member.id);
-    const news = streakNews(memberRecord(started, member, mine.filter((c) => c.date !== date), now), memberRecord(started, member, mine, now));
-    if (!news) return undefined;
-    return news.kind === 'milestone'
-      ? { reply: `🔥 ${news.days} required days in a row. Keep it going!`, news: `and is on a ${news.days}-day streak 🔥` }
-      : { reply: `🔥 ${news.days} in a row: your longest streak yet!`, news: `and set a new best streak: ${news.days} days in a row 🔥` };
+    const after = memberRecord(started, member, mine, now);
+    const news = streakNews(memberRecord(started, member, mine.filter((c) => c.date !== date), now), after);
+    const streak = !news
+      ? undefined
+      : news.kind === 'milestone'
+        ? { reply: `🔥 ${news.days} required days in a row. Keep it going!`, news: `and is on a ${news.days}-day streak 🔥` }
+        : { reply: `🔥 ${news.days} in a row: your longest streak yet!`, news: `and set a new best streak: ${news.days} days in a row 🔥` };
+    return { after, streak };
+  }
+
+  /** After Done or Steps: the streak news for a required day (`progress` is set only for one), and an encouraging line (cheerLine) for any day. */
+  private async celebrate(pact: Pact, member: Member, date: string, progress: { done: number; total: number } | undefined) {
+    const found = await this.records(pact, member, date);
+    const week = await this.store.listCheckIns(pact.id, mondayOf(date));
+    const others = pact.members.filter((m) => m.id !== member.id);
+    const firstToday = others.length > 0 && !week.some((c) => c.date === date && c.memberId !== member.id && isDone(c));
+    return {
+      streak: progress ? found?.streak : undefined,
+      cheer: cheerLine(found?.after, { firstToday, weekComplete: !!progress && progress.done >= progress.total, seed: `${member.id}:${date}` }),
+    };
   }
 
   /** The member says they've paid what they owe: every unpaid miss of theirs is marked paid. */
@@ -198,12 +223,45 @@ export class CheckInService {
   }
 
   /** "2 of 4 required days done this week." */
-  private async progress(pact: Pact, member: Member, weekStart: string): Promise<string> {
+  private async progress(pact: Pact, member: Member, weekStart: string): Promise<{ done: number; total: number; line: string }> {
     const mine = (await this.store.listCheckIns(pact.id, weekStart)).filter((c) => c.memberId === member.id);
     const total = DAYS.filter((d) => pact.week[d].slot !== 'optional').length;
-    const done = mine.filter((c) => isDone(c) && isRequired(pact, c.date, mine)).length;
-    return `That's ${Math.min(done, total)} of ${total} required days done this week.`;
+    const done = Math.min(total, mine.filter((c) => isDone(c) && isRequired(pact, c.date, mine)).length);
+    return { done, total, line: `That's ${done} of ${total} required days done this week.` };
   }
+}
+
+/** Workout counts worth a word: 10, 25, 50, 75, 100, then every 50. */
+const isWorkoutMilestone = (n: number) => [10, 25, 50, 75, 100].includes(n) || (n > 100 && n % 50 === 0);
+
+/** Lines for an ordinary day, when nothing in their record stands out. */
+export const CHEERS = [
+  '💪 Every rep counts. See you tomorrow.',
+  '🌱 Small daily reps add up to big changes.',
+  '🙂 Showing up is the hardest part, and you did it.',
+  '🧠 A workout sharpens your focus for hours afterwards.',
+  '😴 Moving today helps you sleep better tonight.',
+  '⚡ That\'s energy banked for the rest of your day.',
+];
+
+/**
+ * One encouraging line after Done or Steps, from their own record when something stands out (first workout,
+ * a full week, a workout milestone, first in the pact today), else a fact or a line picked by `seed`, so the
+ * same day always gets the same line (a redelivered message is answered the same way).
+ */
+export function cheerLine(r: MemberRecord | undefined, ctx: { firstToday: boolean; weekComplete: boolean; seed: string }): string {
+  if (r?.workouts === 1) return '🎉 Your first workout is in the books. Great start!';
+  if (ctx.weekComplete) return '🙌 Every required day this week is done. That\'s a full week!';
+  if (r && isWorkoutMilestone(r.workouts)) return `🏅 That's workout number ${r.workouts} since you started.`;
+  if (ctx.firstToday) return '🥇 You\'re the first in the pact done today.';
+  const facts = [
+    ...(r && r.workouts > 1 ? [`💪 That's ${r.workouts} workouts since you started.`] : []),
+    ...(r?.rate !== undefined && r.counted >= 5 && r.rate >= 0.8 ? [`🎯 You've done ${Math.round(r.rate * 100)}% of your required days so far.`] : []),
+  ];
+  const lines = [...facts, ...CHEERS];
+  let h = 0;
+  for (const ch of ctx.seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return lines[h % lines.length]!;
 }
 
 /** "$10" or "$10 and ₹500", for a list of misses. */
