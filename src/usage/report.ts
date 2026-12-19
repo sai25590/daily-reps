@@ -99,3 +99,34 @@ export function usageReport(month: string, pacts: { pact: Pact; usage: UsageMont
 function roundAll(features: Partial<Record<Feature, Spend>>): Partial<Record<Feature, Spend>> {
   return Object.fromEntries(Object.entries(features).map(([f, s]) => [f, { ...s, cost: round(s.cost) }]));
 }
+
+const FEATURE_NAMES: Record<Feature, string> = { coach: 'questions', 'goal-intake': 'goal logs and changes', 'goal-plan': 'planning your goals', 'week-plan': 'the weekly workout plan' };
+
+/** 312 → "312", 28_400 → "28.4k", 312_000 → "312k", 1_250_000 → "1.25M". */
+export const fmtTokens = (n: number) =>
+  n < 1000 ? String(n) : n < 1e6 ? `${+(n / 1000).toFixed(n < 1e5 ? 1 : 0)}k` : `${+(n / 1e6).toFixed(2)}M`;
+const fmtUsd = (n: number) => (n > 0 && n < 0.01 ? 'under $0.01' : `$${n.toFixed(2)}`);
+const monthName = (month: string) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+
+/**
+ * The chat reply to "usage": one member's AI use this month (UTC, like the Azure bill), from the stored tokens and
+ * the price table, never from a model. Their own calls by feature, today's, and their share of the pact's plan.
+ */
+export function usageText(pact: Pact, usage: UsageMonth | undefined, memberId: string, month: string, utcToday: string, prices: Record<string, Price[]> = PRICES): string {
+  const report = usageReport(month, [{ pact, usage }], prices);
+  const me = report.pacts[0]!.members.find((m) => m.id === memberId);
+  const title = `🤖 *Your AI use in ${monthName(month)}*`;
+  if (!me || (!me.own.calls && !me.share)) return `${title}\nNothing yet this month.`;
+  const { own } = me;
+  const lines = [title];
+  if (own.calls) {
+    lines.push(`- ${own.calls} ${own.calls === 1 ? 'reply' : 'replies'} from the AI · ${fmtTokens(own.input + own.output)} tokens (${fmtTokens(own.input)} in, ${fmtTokens(own.output)} out)`);
+    const parts = FEATURES.flatMap((f) => (own.features[f]?.calls ? [`${FEATURE_NAMES[f]} ${own.features[f]!.calls}`] : []));
+    if (parts.length > 1) lines.push(`- ${parts.join(' · ')}`);
+  }
+  lines.push(me.share ? `- Cost: ${fmtUsd(me.cost)} (${fmtUsd(own.cost)} your messages + ${fmtUsd(me.share)} your share of the weekly workout plan)` : `- Cost: ${fmtUsd(me.cost)}`);
+  const today = usage?.members[memberId]?.days[utcToday];
+  if (today?.calls) lines.push(`- Today (UTC): ${today.calls} ${today.calls === 1 ? 'reply' : 'replies'} · ${fmtTokens(today.input + today.output)} tokens`);
+  lines.push('', `At list prices${report.unpriced.length ? `, leaving out ${report.unpriced.join(', ')} (no price set)` : ''}. Months and days are UTC, like the Azure bill.`);
+  return lines.join('\n');
+}

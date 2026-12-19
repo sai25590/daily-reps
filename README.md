@@ -582,6 +582,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `help` | app | Someone asked for help; `topic` is `main`, `pact` or `planner` |
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
+| `usage sent` | app | A member asked for their AI use (`usage`, "my token usage?"); the app answered from the stored tokens |
 | `reply to the workout card` | app | A member quoted their workout card or reminder; the message went to the coach (`date` is the card's day) |
 | `message from a number in no pact` | app | Someone in no pact and not on the weekly planner wrote to the number |
 
@@ -744,6 +745,18 @@ $u.total
 For each pact it lists every member with `own` (their own calls, by feature: calls, failed, tokens and cost), `share` (their part of the pact's weekly plan) and `cost` (both together), plus the pact's `shared` cost and the month's `total`. Someone removed from a pact still shows, as *(removed)*, with what they used before.
 
 **Check it against the bill.** Once a month, compare `total.cost` with **Cost Management** in the Azure portal, filtered to the `oai-*` resource. They should be within a few percent. The bill can be higher because it also has calls the app doesn't count: `npm run dev` with `AZURE_OPENAI_ENDPOINT` set (those go to the in-memory store), the scripts in 3.7, and the image model. A bigger gap means a model call that isn't metered.
+
+**In the chat.** A member can text `usage` (or ask "what is my token usage?", "how many tokens have I used?", "what does my AI cost?") to get their own month. The app writes the reply itself from the stored tokens and the same price table, without calling the model, so the reply costs nothing and its numbers are exact:
+
+```
+🤖 Your AI use in December 2026
+- 2 replies from the AI · 234k tokens (220k in, 14k out)
+- questions 1 · goal logs and changes 1
+- Cost: $2.00 ($1.67 your messages + $0.33 your share of the weekly workout plan)
+- Today (UTC): 1 reply · 24k tokens
+```
+
+Members see only their own use, never anyone else's. Any message with "token" in it counts, and so does "usage" on its own or after "my", "AI" or "token". "AI" next to cost, spend or bill counts too. A goal like "cut my phone usage" doesn't trigger it. The coach sends any other wording to `usage`. People on the weekly planner get the same, charged to the group `planner`.
 
 Each call is also logged as `model usage`, with the pact and member ids, the feature and the tokens (3.5), so single calls can be found in Log Analytics.
 

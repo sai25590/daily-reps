@@ -104,7 +104,7 @@ export function pactHelp(pact: Pact, member: Member, today: string): string {
     '',
     '*Also*',
     '- Challenge day: send your result, like "score 142" or "score plank 1:35".',
-    '- "cheer" cheers your partners on; "stats" sends your track record.',
+    '- "cheer" cheers your partners on; "stats" sends your track record; "usage" shows what your AI replies cost this month.',
     `- At ${REMINDER_TIME} a reminder if a required day isn't checked in yet; on Sunday at ${SUMMARY_TIME} the week's summary.`,
   ].join('\n');
 }
@@ -118,7 +118,7 @@ export function plannerHelp(member: Member, inPact: boolean): string {
     '',
     '*2. Log.* Tell me what you did, any time: "did 4 puzzles", "studied 1.5h", "slept well", "calm 4". Change things any day: "add task: send slides by Fri", "move tennis to Sunday".',
     '',
-    '*3. Check.* "goals" shows where you stand, with a link to your goals page: change goals or the plan, fix a log, look at past weeks.',
+    '*3. Check.* "goals" shows where you stand, with a link to your goals page: change goals or the plan, fix a log, look at past weeks. "usage" shows what your AI replies cost this month.',
     '',
     `*Kinds of goal:* a number (10 puzzles), time (3 hours), days (call parents every other day), daily yes or no (good sleep), a task (finish the project by Thu), a feeling 1–5 (stay calm)${inPact ? ', and your workouts, counted from the pact' : ''}.`,
     '',

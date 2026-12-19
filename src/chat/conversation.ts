@@ -11,6 +11,7 @@ import type { ChatTurn, Store } from '../store/types';
 import type { GoalService } from '../goals/service';
 import type { PlannerDirectory } from '../planner/directory';
 import type { Coach } from './coach';
+import { usageText } from '../usage/report';
 import { helpTopic, mainHelp, pactHelp, plannerHelp, type HelpTopic } from './help';
 
 /** WhatsApp allows 4096 characters in a text message. */
@@ -22,7 +23,7 @@ const HISTORY_MS = 12 * 3600_000;
 /** Said to a number that's in no pact and not on the weekly planner. */
 export const NOT_SIGNED_UP = 'This number isn\'t signed up for Daily Reps yet. Ask whoever runs it to add you: to a workout pact, or to the weekly planner.';
 
-type ConversationStore = Pick<Store, 'listPacts' | 'getPlan' | 'listCheckIns' | 'listOwed' | 'getContact' | 'saveChat' | 'getMessage'>;
+type ConversationStore = Pick<Store, 'listPacts' | 'getPlan' | 'listCheckIns' | 'listOwed' | 'getContact' | 'saveChat' | 'getMessage' | 'getUsage'>;
 
 export interface IncomingMessage {
   messageId: string;
@@ -108,6 +109,10 @@ export class Conversation {
       if (!this.recordLink) return reply('Your track record isn\'t available yet.');
       return reply(`📈 *Your track record*\n${this.recordLink(pact, member)}\n\nYour streak, every day since the pact started, and how everyone is doing. The link is just for you and works for ${RECORD_LINK_DAYS} days.`);
     }
+    if (isUsageCommand(text)) {
+      log.info({ pact: pact.id, member: member.id }, 'usage sent');
+      return reply(await this.usage(pact, member));
+    }
     if (isPaidCommand(text)) {
       const result = await this.checkIns.pay(pact, member);
       log.info({ pact: pact.id, member: member.id, changed: !!result.news }, 'paid');
@@ -157,6 +162,10 @@ export class Conversation {
       return reply(await this.help(topic, undefined, member, pact));
     }
     const pactOnly = m.payload || parseCommand(text) || parseScore(text) || isPaidCommand(text) || isStatsCommand(text) || /^(cheer|kudos)\b/i.test(text);
+    if (isUsageCommand(text)) {
+      log.info({ planner: member.id }, 'usage sent');
+      return reply(await this.usage(pact, member));
+    }
     if (pactOnly) {
       return reply('That\'s for the workout pact, and you\'re on the weekly planner only. Tell me what you did in your own words instead, like "did 3 puzzles". Send *help* to see what I can do.');
     }
@@ -191,10 +200,6 @@ export class Conversation {
   }
 
   /**
-   * Help for this person: `pact` is their workout pact (unset for someone on the planner only, who passes the
-   * planner's pseudo pact as `plannerPact` for their goals).
-   */
-  /**
    * The date of the workout card or evening reminder they quoted (swiped to reply to), from the sent message's
    * request id (`card:<pact>:<member>:<date>`, `reminder:…`). Undefined for anything else.
    */
@@ -205,6 +210,16 @@ export class Conversation {
     return m?.[2];
   }
 
+  /** "usage": this member's AI use this month, from the stored tokens (src/usage), never from a model. */
+  private async usage(pact: Pact, member: Member): Promise<string> {
+    const now = this.now().toISOString();
+    return usageText(pact, await this.store.getUsage(pact.id, now.slice(0, 7)), member.id, now.slice(0, 7), now.slice(0, 10));
+  }
+
+  /**
+   * Help for this person: `pact` is their workout pact (unset for someone on the planner only, who passes the
+   * planner's pseudo pact as `plannerPact` for their goals).
+   */
   private async help(topic: HelpTopic, pact: Pact | undefined, member: Member, plannerPact?: Pact): Promise<string> {
     const today = localDate(this.now(), member.timeZone);
     if (topic === 'pact' && pact) return pactHelp(pact, member, today);
@@ -307,6 +322,20 @@ function status(pact: Pact, m: Member, date: string, mine: CheckIn[], today: str
   if (date === today) return `no check-in yet today${extra}`;
   if (!required) return 'skipped (optional, nothing owed)';
   return date === addDays(today, -1) ? `no check-in yet, open until ${DAY_CLOSES} today${extra}` : `no check-in${extra}`;
+}
+
+/**
+ * "usage", "my token usage", "how many tokens have I used?", "AI cost": asking what their AI use costs. Any
+ * message with "token" in it; "usage" alone or after my, AI or token (not "my phone usage", a goal); "AI" with cost or spend.
+ */
+export function isUsageCommand(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return (
+    /\btokens?\b/.test(t) ||
+    /^usage[.!?]*$/.test(t) ||
+    /\b(my|ai|token)\s+usage\b/.test(t) ||
+    /\bai\b.*\b(cost|costs|spend|spent|bill)\b|\b(cost|costs|spend|spent|bill)\b.*\bai\b/.test(t)
+  );
 }
 
 /** "stats", "history", "my record", "dashboard"…: asking for the track-record page. */
