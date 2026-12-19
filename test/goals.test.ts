@@ -270,6 +270,18 @@ describe('logging goals by text', () => {
     expect(planner.intake).toHaveBeenCalledTimes(1);
   });
 
+  it('answers "what is my token usage?" from the stored tokens, without the goals or the coach', async () => {
+    const planner = fakePlanner();
+    const { say, store, coach } = await setup(pst('2026-12-16', '09:00'), planner);
+    await store.saveGoalWeek(goalWeek());
+    await store.addUsage({ owner: { pactId: 'crew', memberId: 'sai' }, feature: 'coach', model: 'gpt-5.5', at: '2026-12-16T17:00:00Z', tally: { calls: 1, failed: 0, input: 2000, cached: 0, output: 100, reasoning: 0 } });
+    const text = (await say('what is my token usage?', 'u1'))!;
+    expect(text).toContain('Your AI use in December 2026');
+    expect(text).toContain('- 1 reply from the AI · 2.1k tokens (2k in, 100 out)');
+    expect(planner.intake).not.toHaveBeenCalled();
+    expect(coach.answer).not.toHaveBeenCalled();
+  });
+
   it('keeps goals private: the coach sees only the asker\'s own', async () => {
     const { say, store, coach } = await setup(pst('2026-12-16', '09:00'), fakePlanner([], [{ handled: false, logs: [], reply: '' }, { handled: false, logs: [], reply: '' }]));
     await store.saveGoalWeek(goalWeek({ log: [log('chess-puzzles', '2026-12-14', 4)] }));

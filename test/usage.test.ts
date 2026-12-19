@@ -9,7 +9,8 @@ import { unconfiguredPlanner } from '../src/plan/planner';
 import { MemoryStore } from '../src/store/memory';
 import { StoreUsageMeter, tallyOf } from '../src/usage/meter';
 import { addUsage, costOf, emptyTally, emptyUsageMonth, priceFor, type Tally } from '../src/usage/model';
-import { usageReport } from '../src/usage/report';
+import { fmtTokens, usageReport, usageText } from '../src/usage/report';
+import { isUsageCommand } from '../src/chat/conversation';
 import { noCards, noRoutine, silentLogger, testConfig } from './helpers';
 
 const AT = new Date('2026-12-16T10:00:00Z');
@@ -149,6 +150,32 @@ describe('usage report', () => {
     expect(r.total).toMatchObject({ calls: 4, input: 3_000_000, cached: 1_000_000, output: 1_000_000, cost: 39.05 });
     expect(r.unpriced).toEqual(['mystery']);
     expect(Object.keys(r.prices)).toEqual(['gpt-5.5']);
+  });
+
+  it('answers "usage" in the chat with the member\'s own month, from the stored tokens', () => {
+    let u = emptyUsageMonth('crew', '2026-12');
+    const add = (memberId: string | undefined, feature: 'coach' | 'goal-intake' | 'week-plan', t: Partial<Tally>, at = '2026-12-16T10:00:00Z') =>
+      (u = addUsage(u, { owner: { pactId: 'crew', ...(memberId ? { memberId } : {}) }, feature, model: 'gpt-5.5', at, tally: tally(t) }));
+    add('a', 'coach', { input: 200_000, output: 10_000 }, '2026-12-02T10:00:00Z'); // $1.10 + $0.33
+    add('a', 'goal-intake', { input: 20_000, output: 4_000 }); // $0.11 + $0.132
+    add(undefined, 'week-plan', { output: 20_000 }); // $0.66, $0.33 each
+
+    expect(usageText(pact(), u, 'a', '2026-12', '2026-12-16')).toBe([
+      '🤖 *Your AI use in December 2026*',
+      '- 2 replies from the AI · 234k tokens (220k in, 14k out)',
+      '- questions 1 · goal logs and changes 1',
+      '- Cost: $2.00 ($1.67 your messages + $0.33 your share of the weekly workout plan)',
+      '- Today (UTC): 1 reply · 24k tokens',
+      '',
+      'At list prices. Months and days are UTC, like the Azure bill.',
+    ].join('\n'));
+    expect(usageText(pact(), undefined, 'a', '2026-12', '2026-12-16')).toBe('🤖 *Your AI use in December 2026*\nNothing yet this month.');
+    expect([fmtTokens(312), fmtTokens(28_400), fmtTokens(312_000), fmtTokens(1_250_000)]).toEqual(['312', '28.4k', '312k', '1.25M']);
+  });
+
+  it('knows a question about usage, and leaves a goal about phone usage alone', () => {
+    for (const t of ['what is my token usage?', 'usage', 'Usage?', 'how many tokens have I used', 'my usage this month', 'what does my AI cost?']) expect(isUsageCommand(t)).toBe(true);
+    for (const t of ['cut my phone usage to 1h', 'did 3 puzzles', 'what does the charity cost', 'said hi to my friend']) expect(isUsageCommand(t)).toBe(false);
   });
 
   it('shows a pact with no usage as zero', () => {
