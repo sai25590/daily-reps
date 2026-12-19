@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { ChatTurn } from '../store/types';
 import { metered, noMeter, type UsageMeter } from '../usage/meter';
 import type { UsageOwner } from '../usage/model';
-import { GOAL_KINDS, tidyDays, tidyGoals, weekDates, type Goal, type PlanItem } from './model';
+import { GOAL_KINDS, goalSlug, tidyDays, tidyGoals, weekDates, type Goal, type PlanItem } from './model';
 
 /** The AI side of goals: planning a week in a short conversation, and reading what a member texts in. */
 export interface GoalPlanner {
@@ -134,6 +134,8 @@ ${KINDS}
 What to do with their message:
 - Logs: for each thing they did, a log with the goal's id, the date (today unless they say "yesterday" or a day), and the amount in the goal's unit: a count; minutes for time ("1.5h" = 90); 1 for a days, daily or task goal done (0 if they say they didn't); 1–5 for feel ("calm 4"). Never log the workout goal: they check in for workouts with the card's buttons.
 - Changes: if they add a goal or task ("add: dentist Thu 3pm", "add task: send slides by Fri"), drop or move something, set "changed" true and give the full goal list after the change (a dropped goal left out). Then the plan edits as steps: "add" puts a goal on a date (with its amount and note; adding a goal that's already on that date replaces its amount and note), "remove" takes a goal off a date. Moving is a remove and an add. Everything you don't touch stays as planned; never re-list it. Otherwise "changed" false with empty goals, add and remove.
+- A new goal's title is short, in their words, under 60 characters ("Scan kids' passports, self-attest ours"); put details in the plan item's note.
+- Follow-ups about their goals are yours too: "I don't see it", "it's not there", "you didn't add it", "wrong day", "undo that". Read the earlier messages, check the goals and plan given here (they are the truth, newer than anything said before), and make the change again or fix it. Never tell them you can't change goals: you can.
 - If something they did fits no goal and isn't clearly a new one, ask in "reply" which goal it is rather than guess, and don't log it.
 - "handled" is false only when the message is about none of this (a question about the workouts, the pact or anything else); then leave logs empty and "reply" empty.
 - "reply" (when handled): one or two short lines confirming what you logged or changed, then where they stand on the goals that changed, like "Puzzles 6/10 · Study 1.5/3 h". Warm, brief, plain text, under 400 characters. Don't add totals yourself beyond what the goals list says plus what you just logged.`;
@@ -152,12 +154,26 @@ const listDays = (days: Record<string, PlanItem[]>, from: string) =>
 function daysFrom(out: z.infer<typeof dayOut>[]): Record<string, PlanItem[]> {
   const days: Record<string, PlanItem[]> = {};
   for (const d of out) {
-    days[d.date] = [...(days[d.date] ?? []), ...d.items.map((i) => ({ goalId: i.goalId, ...(i.amount > 0 ? { amount: i.amount } : {}), ...(i.note ? { note: i.note } : {}) }))];
+    days[d.date] = [...(days[d.date] ?? []), ...d.items.map((i) => ({ goalId: goalSlug(i.goalId), ...(i.amount > 0 ? { amount: i.amount } : {}), ...(i.note ? { note: i.note } : {}) }))];
   }
   return days;
 }
+/**
+ * The model's goals, tidied. Its ids and every id that points at a goal go through goalSlug, so they still match
+ * once tidied; a long id or title is shortened, never a reason to drop the goal (a dropped goal took its plan
+ * items with it, while the model's reply still said "Added").
+ */
 const goalsFrom = (out: z.infer<typeof goalOut>[]) =>
-  tidyGoals(out.map((g) => ({ id: g.id, title: g.title, kind: g.kind, target: g.target, ...(g.unit ? { unit: g.unit } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(g.due) ? { due: g.due } : {}) })));
+  tidyGoals(
+    out.map((g) => ({
+      id: goalSlug(g.id || g.title),
+      title: g.title.trim().slice(0, 80),
+      kind: g.kind,
+      target: Math.min(10_000, Math.max(0, g.target)),
+      ...(g.unit.trim() ? { unit: g.unit.trim().slice(0, 30) } : {}),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(g.due) ? { due: g.due } : {}),
+    })),
+  );
 
 /** Azure OpenAI (Responses API, structured output); `model` is the deployment name, the planner's GPT-5.5. */
 export class GptGoalPlanner implements GoalPlanner {
@@ -234,13 +250,13 @@ ${input.message}`,
     const goals = out.changed && out.goals.length ? goalsFrom(out.goals) : undefined;
     return {
       handled: true,
-      logs: out.logs.map((l) => ({ goalId: l.goalId, date: l.date, amount: l.amount, ...(l.note ? { note: l.note } : {}) })),
+      logs: out.logs.map((l) => ({ goalId: goalSlug(l.goalId), date: l.date, amount: l.amount, ...(l.note ? { note: l.note } : {}) })),
       ...(goals
         ? {
             change: {
               goals,
-              add: out.add.map((a) => ({ date: a.date, goalId: a.goalId, ...(a.amount > 0 ? { amount: a.amount } : {}), ...(a.note ? { note: a.note } : {}) })),
-              remove: out.remove.map((r) => ({ date: r.date, goalId: r.goalId })),
+              add: out.add.map((a) => ({ date: a.date, goalId: goalSlug(a.goalId), ...(a.amount > 0 ? { amount: a.amount } : {}), ...(a.note ? { note: a.note } : {}) })),
+              remove: out.remove.map((r) => ({ date: r.date, goalId: goalSlug(r.goalId) })),
             },
           }
         : {}),

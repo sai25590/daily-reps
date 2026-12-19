@@ -219,6 +219,16 @@ describe('logging goals by text', () => {
     expect(week.days['2026-12-17']).toEqual([{ goalId: 'slides', note: 'morning' }]);
   });
 
+  it('says so when an add didn\'t make it onto the plan, instead of the model\'s "Added"', async () => {
+    // The model put the new task on today's plan but left it out of the goal list: the add can't land.
+    const planner = fakePlanner([], [{ handled: true, logs: [], change: { goals: GOALS, add: [{ date: '2026-12-16', goalId: 'scan-passports' }], remove: [] }, reply: 'Added for today: scan passports.' }]);
+    const { say, store } = await setup(pst('2026-12-16', '09:00'), planner);
+    await store.saveGoalWeek(goalWeek());
+    const reply = (await say('add task for today: scan the passports', 'm4'))!;
+    expect(reply).toContain('couldn\'t save that to your plan: scan passports');
+    expect(reply).not.toContain('Added');
+  });
+
   it('can start a week with "add …" when there are no goals yet', async () => {
     const planner = fakePlanner([], [{ handled: true, logs: [], change: { goals: [{ id: 'dentist', title: 'Dentist', kind: 'task', target: 1 }], add: [{ date: '2026-12-17', goalId: 'dentist', note: '15:00' }], remove: [] }, reply: 'Added the dentist on Thu at 15:00.' }]);
     const { say, store } = await setup(pst('2026-12-16', '09:00'), planner);
@@ -339,5 +349,20 @@ describe('the AI goal planner', () => {
     const { client } = fake({ handled: true, logs: [{ goalId: 'study', date: '2026-12-16', amount: 90, note: '' }], changed: false, goals: [], add: [], remove: [], reply: 'Logged 1.5 h.' });
     const r = await new GptGoalPlanner(client, 'm').intake({ name: 'Sai', now: '', today: '2026-12-16', weekStart: WEEK, goals: '', plan: '', current: { goals: GOALS, days: {} }, message: 'studied 1.5h', history: [] });
     expect(r).toEqual({ handled: true, logs: [{ goalId: 'study', date: '2026-12-16', amount: 90 }], reply: 'Logged 1.5 h.' });
+  });
+
+  it('keeps a new goal with a long id and title, and its plan items still point at it', async () => {
+    const id = 'Scan_Atula-Advaith-Vedanth-passports-and-self-attest-ours'; // 57 characters, odd case
+    const title = 'Take scan of Atula, Advaith and Vedanth passport. Self-attest me and wife\'s passport'; // 85
+    const { client } = fake({
+      handled: true, logs: [], changed: true,
+      goals: [...GOALS.map((x) => ({ ...x, unit: x.unit ?? '', due: x.due ?? '' })), { id, title, kind: 'task', target: 1, unit: '', due: '2026-12-16' }],
+      add: [{ date: '2026-12-16', goalId: id, amount: 0, note: '' }], remove: [], reply: 'Added for today.',
+    });
+    const r = await new GptGoalPlanner(client, 'm').intake({ name: 'Sai', now: '', today: '2026-12-16', weekStart: WEEK, goals: '', plan: '', current: { goals: GOALS, days: {} }, message: title, history: [] });
+    const added = r.change!.goals.at(-1)!;
+    expect(added).toMatchObject({ id: 'scan-atula-advaith-vedanth-pas', kind: 'task', due: '2026-12-16' });
+    expect(added.title).toHaveLength(80);
+    expect(r.change!.add).toEqual([{ date: '2026-12-16', goalId: added.id }]);
   });
 });
