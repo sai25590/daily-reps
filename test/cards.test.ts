@@ -320,4 +320,12 @@ describe('pact start date and button taps', () => {
     };
     expect(extractEvents(reply)[0]!.event).toMatchObject({ kind: 'message', type: 'interactive', text: 'Walked 10k 🚶', payload: 'steps:2026-12-10' });
   });
+
+  it('keeps which message a swipe-reply quoted', () => {
+    const quoted = {
+      object: 'whatsapp_business_account',
+      entry: [{ id: 'W', changes: [{ field: 'messages', value: { messages: [{ id: 'wamid.Q', from: '15550000001', timestamp: '1', type: 'text', text: { body: 'i couldn\'t do today' }, context: { from: '15550009999', id: 'wamid.CARD' } }] } }] }],
+    };
+    expect(extractEvents(quoted)[0]!.event).toMatchObject({ kind: 'message', text: 'i couldn\'t do today', replyTo: 'wamid.CARD' });
+  });
 });

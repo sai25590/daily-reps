@@ -12,6 +12,8 @@ import type { ChatTurn, PlanningState, Store } from '../store/types';
 import {
   goalInput,
   goalWeekId,
+  fmtNum,
+  hours,
   itemText,
   MAX_GOALS,
   progressOf,
@@ -239,10 +241,12 @@ export class GoalService {
       },
       missed.length ? 'goals updated, but some adds did not land' : 'goals updated',
     );
-    // After a change, the link to the page, so they can see it for themselves.
+    // After a log or a change: the model's one-line confirmation, then today's status as saved (done, left, the
+    // week's tally), written by the app so the numbers are real. After a change, the link to see it.
+    const status = result.logs.length || result.change ? `\n\n${statusText(saved, today, await this.progress(pact, member, saved))}` : '';
     const reply = missed.length
       ? missedText(missed, saved) + this.linkLine(pact, member, 'Add it on your goals page')
-      : (result.reply || `Logged. ${await this.standing(pact, member, saved)}`) + (result.change ? this.linkLine(pact, member, 'See your plan') : '');
+      : (result.reply || 'Logged.') + status + (result.change ? this.linkLine(pact, member, 'See your plan') : '');
     const turns: ChatTurn[] = [...history, { role: 'user', text: text.slice(0, 1000), at }, { role: 'assistant', text: reply.slice(0, 2000), at }];
     await this.store.saveChat(member.phone, turns.slice(-HISTORY_TURNS));
     return reply;
@@ -275,13 +279,6 @@ export class GoalService {
       workout = workoutTally(mine, requiredDates(pact, week.weekStart, mine), today);
     }
     return week.goals.map((g) => progressOf(g, week.log, workout));
-  }
-
-  /** "Puzzles 6/10 · Study 1.5/3 h", for the goals not hit yet (or all hit). */
-  private async standing(pact: Pact, member: Member, week: GoalWeek) {
-    const p = await this.progress(pact, member, week);
-    const open = p.filter((x) => !x.hit);
-    return open.length ? open.map((x) => `${x.goal.title} ${x.label}`).join(' · ') : 'Every goal is hit this week 🎉';
   }
 
   /** "goals": where they stand this week, and today's plan. */
@@ -736,6 +733,32 @@ export function openToday(week: GoalWeek, today: string): string[] {
     else if (g.kind === 'task' && g.due === today) out.push(`${g.title} (due today)`);
   }
   return out;
+}
+
+/**
+ * The status under a log or change reply: what's done today (with amounts), what's still open today (as the
+ * evening check-in lists it), and how many goals are hit this week. Workouts are left to the card.
+ */
+export function statusText(week: GoalWeek, today: string, progress: GoalProgress[]): string {
+  const byId = new Map(week.goals.map((g) => [g.id, g] as [string, Goal]));
+  const sums = new Map<string, number[]>();
+  for (const l of week.log) if (l.date === today && byId.has(l.goalId)) sums.set(l.goalId, [...(sums.get(l.goalId) ?? []), l.amount]);
+  const done = [...sums].flatMap(([id, amounts]) => {
+    const g = byId.get(id)!;
+    const total = amounts.reduce((a, b) => a + b, 0);
+    if (g.kind === 'workout' || (g.kind !== 'feel' && total <= 0)) return [];
+    if (g.kind === 'time') return [`${g.title} ${hours(total)}`];
+    if (g.kind === 'count') return [`${g.title} ${fmtNum(total)}${g.unit ? ` ${g.unit}` : ''}`];
+    if (g.kind === 'feel') return [`${g.title} ${fmtNum(amounts.at(-1)!)}/5`];
+    return [g.title];
+  });
+  const left = openToday(week, today);
+  const hit = progress.filter((p) => p.hit).length;
+  return [
+    `✅ Done today: ${done.join(' · ') || 'nothing yet'}`,
+    `⏳ Left today: ${left.join(' · ') || 'nothing, you\'re clear 🎉'}`,
+    `🎯 This week: ${hit} of ${progress.length} goals hit`,
+  ].join('\n');
 }
 
 /** The reply when adds didn't make it onto the plan, in place of the model's own (which said they did). */

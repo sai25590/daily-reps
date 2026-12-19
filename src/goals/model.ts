@@ -186,7 +186,7 @@ export function workoutTally(mine: CheckIn[], requiredDates: string[], today: st
 }
 
 const sum = (l: { amount: number }[]) => Math.round(l.reduce((n, x) => n + x.amount, 0) * 10) / 10;
-const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+export const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 /** Minutes as "45 min", "1.5 h", "3 h". */
 export const hours = (min: number) => (min < 60 ? `${fmtNum(min)} min` : `${fmtNum(Math.round((min / 60) * 10) / 10)} h`);
 
