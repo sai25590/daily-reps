@@ -13,6 +13,7 @@ import {
   goalInput,
   goalWeekId,
   itemText,
+  MAX_GOALS,
   progressOf,
   tidyDays,
   tidyGoals,
@@ -225,8 +226,23 @@ export class GoalService {
         ...(result.change ? { goals: result.change.goals, days: applyEdits(w.days, result.change, today, weekStart) } : {}),
       };
     });
-    this.logger.info({ pact: pact.id, member: member.id, logs: result.logs.length, changed: !!result.change }, 'goals updated');
-    const reply = result.reply || `Logged. ${await this.standing(pact, member, saved)}`;
+    // The model writes its reply ("Added …") apart from the change itself: check the adds really landed before saying so.
+    const week7 = new Set(weekDates(weekStart));
+    const missed = (result.change?.add ?? []).filter((a) => a.date >= today && week7.has(a.date) && !saved.days[a.date]?.some((i) => i.goalId === a.goalId));
+    // Counts only (goal titles are the member's own): enough to tell later whether a change did what the reply said.
+    const before = week?.goals.length ?? 0;
+    this.logger[missed.length ? 'warn' : 'info'](
+      {
+        pact: pact.id, member: member.id, logs: result.logs.length, changed: !!result.change,
+        ...(result.change ? { goalsBefore: before, goalsAfter: saved.goals.length, adds: result.change.add.length, removes: result.change.remove.length } : {}),
+        ...(missed.length ? { missed: missed.length } : {}),
+      },
+      missed.length ? 'goals updated, but some adds did not land' : 'goals updated',
+    );
+    // After a change, the link to the page, so they can see it for themselves.
+    const reply = missed.length
+      ? missedText(missed, saved) + this.linkLine(pact, member, 'Add it on your goals page')
+      : (result.reply || `Logged. ${await this.standing(pact, member, saved)}`) + (result.change ? this.linkLine(pact, member, 'See your plan') : '');
     const turns: ChatTurn[] = [...history, { role: 'user', text: text.slice(0, 1000), at }, { role: 'assistant', text: reply.slice(0, 2000), at }];
     await this.store.saveChat(member.phone, turns.slice(-HISTORY_TURNS));
     return reply;
@@ -720,6 +736,15 @@ export function openToday(week: GoalWeek, today: string): string[] {
     else if (g.kind === 'task' && g.due === today) out.push(`${g.title} (due today)`);
   }
   return out;
+}
+
+/** The reply when adds didn't make it onto the plan, in place of the model's own (which said they did). */
+export function missedText(missed: { goalId: string; date: string }[], saved: GoalWeek): string {
+  const titles = [...new Set(missed.map((a) => saved.goals.find((g) => g.id === a.goalId)?.title ?? a.goalId.replace(/-/g, ' ')))];
+  const why = saved.goals.length >= MAX_GOALS
+    ? `You have ${MAX_GOALS} goals this week, the most I keep: drop one ("drop …"), then add it again.`
+    : 'Send it again in a few words, like "add task: scan passports today".';
+  return `⚠️ Sorry, I couldn't save that to your plan: ${titles.join(', ')}. ${why}`;
 }
 
 export function checkInText(open: string[]): string {

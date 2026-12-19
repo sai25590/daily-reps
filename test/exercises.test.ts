@@ -187,12 +187,12 @@ describe('the workout page', () => {
     expect(res.body).toContain('<p class="label">Push-Up · Strength · chest, triceps</p>');
     expect(res.body).toContain('<img src="https://gifs.example.com/exercise-gifs/0001.webp" alt="Animation of Push-ups"');
     expect(res.body).toContain('<figcaption>Animated (AI-made)</figcaption>');
-    expect(res.body).toContain('<img src="https://gifs.example.com/exercise-gifs/0001.fade.webp" alt="Real photos of Push-ups"');
+    expect(res.body).toContain('<details class="photos"><summary>See real photos</summary><figure class="clip"><img src="https://gifs.example.com/exercise-gifs/0001.fade.webp" alt="Real photos of Push-ups"');
     expect(res.body).toContain('<p class="summary">A classic &lt;upper-body&gt; press.</p>');
     expect(res.body).toContain('<details><summary>How to do it</summary><ol class="steps"><li><b>Set up.</b> Hands under shoulders.</li><li><b>Lower.</b> Chest to the floor &amp; back.</li></ol></details>');
     expect(res.body).toContain('<p class="tip"><b>Tip:</b> Keep your body straight.</p>');
     expect(res.body).toContain('Plank &lt;hold&gt;');
-    expect(res.body.match(/<figure>/g)).toHaveLength(2);
+    expect(res.body.match(/<figure class="clip">/g)).toHaveLength(2);
     expect(res.body).toContain('💡 Knees down');
     expect(res.body).toContain('white-space: pre-line'); // line breaks in the notes show as lines
   });

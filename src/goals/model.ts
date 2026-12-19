@@ -69,8 +69,13 @@ export const goalWeekId = (pactId: string, memberId: string, weekStart: string) 
 /** The 7 dates of a week. */
 export const weekDates = (weekStart: string) => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
-const slug = (s: string) =>
+/** Most goals a week keeps. */
+export const MAX_GOALS = 20;
+
+/** A goal id as it's stored: lowercase, dashes, at most 30 characters. The same text always gives the same id. */
+export const goalSlug = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'goal';
+const slug = goalSlug;
 
 /** Checked and tidied goals, as the planner or the edit page gives them. Ids are made unique. */
 export const goalInput = z.object({
@@ -85,7 +90,7 @@ export const goalInput = z.object({
 export function tidyGoals(input: z.input<typeof goalInput>[]): Goal[] {
   const seen = new Set<string>();
   const goals: Goal[] = [];
-  for (const raw of input.slice(0, 20)) {
+  for (const raw of input.slice(0, MAX_GOALS)) {
     const g = goalInput.safeParse(raw);
     if (!g.success) continue;
     let id = slug(g.data.id || g.data.title);

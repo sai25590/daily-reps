@@ -38,10 +38,10 @@ const STYLE = `
   .detail { margin: 6px 0 0 38px; }
   .label { margin: 2px 0 0 38px; color: var(--muted); font-size: 14px; }
   .detail { font-weight: 600; }
-  .clips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
-  .clips figure { margin: 0; min-width: 0; }
-  .clips figure:only-child { grid-column: 1 / -1; }
-  .clips img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--note-bg); border-radius: 8px; }
+  figure.clip { margin: 12px 0 0; }
+  .clip img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--note-bg); border-radius: 8px; }
+  details.photos summary { font-size: 15px; }
+  details.photos figure.clip { margin-top: 8px; }
   figcaption { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
   .summary { margin: 10px 0 0; }
   details { margin: 8px 0 0; }
@@ -86,13 +86,14 @@ function labelOf(ex: Exercise, planName: string): string {
   return [title, cap(ex.category), ex.muscles.slice(0, 3).join(', ')].filter(Boolean).join(' · ');
 }
 
-/** The AI animation and, when there is one, the crossfade of the real photos, side by side. */
+/**
+ * The AI animation, full width. The crossfade of the real photos, when there is one, sits folded under it:
+ * two moving clips next to each other were tiring to watch. A lazy image in a closed <details> isn't fetched until it's opened.
+ */
 function clips(ex: Exercise, planName: string): string {
   const img = (src: string, alt: string) => `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer">`;
-  return `<div class="clips">
-<figure>${img(ex.media, `Animation of ${planName}`)}<figcaption>Animated (AI-made)</figcaption></figure>
-${ex.fade ? `<figure>${img(ex.fade, `Real photos of ${planName}`)}<figcaption>Real photos</figcaption></figure>` : ''}
-</div>`;
+  return `<figure class="clip">${img(ex.media, `Animation of ${planName}`)}<figcaption>Animated (AI-made)</figcaption></figure>
+${ex.fade ? `<details class="photos"><summary>See real photos</summary><figure class="clip">${img(ex.fade, `Real photos of ${planName}`)}</figure></details>` : ''}`;
 }
 
 /** One day of a plan, an exercise to a block, each with its animation and steps when it's from the exercise library. */
