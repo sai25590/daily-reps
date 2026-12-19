@@ -138,7 +138,8 @@ What to do with their message:
 - Follow-ups about their goals are yours too: "I don't see it", "it's not there", "you didn't add it", "wrong day", "undo that". Read the earlier messages, check the goals and plan given here (they are the truth, newer than anything said before), and make the change again or fix it. Never tell them you can't change goals: you can.
 - If something they did fits no goal and isn't clearly a new one, ask in "reply" which goal it is rather than guess, and don't log it.
 - "handled" is false only when the message is about none of this (a question about the workouts, the pact or anything else); then leave logs empty and "reply" empty.
-- "reply" (when handled): one or two short lines confirming what you logged or changed, then where they stand on the goals that changed, like "Puzzles 6/10 · Study 1.5/3 h". Warm, brief, plain text, under 400 characters. Don't add totals yourself beyond what the goals list says plus what you just logged.`;
+- The workout is not yours, even with a workout goal: "couldn't do the workout", "skipping today", "too tired to work out", "missed my workout" are handled false. So is "I couldn't do today" or "can't do it" when nothing in it or the last messages names one of their other goals.
+- "reply" (when handled): when you logged or changed something, ONE short line saying what, with the week's standing for just those goals, like "Logged 25 min of Zscaler prep: 25/90 min this week." The app adds the rest below it (done today, left today, the week's tally), so never list other goals. When they only asked something ("what's left?"), answer it in a few short lines. Warm, brief, plain text, under 400 characters. Don't add totals yourself beyond what the goals list says plus what you just logged.`;
 
 type ParseClient = { responses: Pick<OpenAI['responses'], 'parse'> };
 

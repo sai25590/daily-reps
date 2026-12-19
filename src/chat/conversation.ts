@@ -22,7 +22,7 @@ const HISTORY_MS = 12 * 3600_000;
 /** Said to a number that's in no pact and not on the weekly planner. */
 export const NOT_SIGNED_UP = 'This number isn\'t signed up for Daily Reps yet. Ask whoever runs it to add you: to a workout pact, or to the weekly planner.';
 
-type ConversationStore = Pick<Store, 'listPacts' | 'getPlan' | 'listCheckIns' | 'listOwed' | 'getContact' | 'saveChat'>;
+type ConversationStore = Pick<Store, 'listPacts' | 'getPlan' | 'listCheckIns' | 'listOwed' | 'getContact' | 'saveChat' | 'getMessage'>;
 
 export interface IncomingMessage {
   messageId: string;
@@ -30,6 +30,8 @@ export interface IncomingMessage {
   type: string;
   text?: string;
   payload?: string;
+  /** The wamid of the app's message they quoted, if any. */
+  replyTo?: string;
 }
 
 /** Everything said to the number that isn't STOP / START: check-ins, paying, help and questions for the coach. */
@@ -114,7 +116,9 @@ export class Conversation {
       return;
     }
 
-    if (this.goals) {
+    // A swipe-reply to the workout card or reminder is about the workout, never the goals ("i couldn't do today").
+    const workoutDate = await this.quotedWorkout(m.replyTo);
+    if (this.goals && !workoutDate) {
       const answer = await this.goals.handle(pact, member, text, m.messageId);
       if (answer !== undefined) return reply(answer);
     }
@@ -123,7 +127,8 @@ export class Conversation {
     const contact = await this.store.getContact(m.from);
     const since = this.now().getTime() - HISTORY_MS;
     const history = (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
-    const question = text.slice(0, 1000);
+    const question = `${workoutDate ? `(Replying to my workout card for ${weekday(workoutDate)} ${workoutDate}) ` : ''}${text.slice(0, 1000)}`;
+    if (workoutDate) log.info({ pact: pact.id, member: member.id, date: workoutDate }, 'reply to the workout card');
     let answer: string;
     try {
       answer = await this.coach.answer({ question, facts: await this.facts(pact, member), history, owner: { pactId: pact.id, memberId: member.id } });
@@ -189,6 +194,17 @@ export class Conversation {
    * Help for this person: `pact` is their workout pact (unset for someone on the planner only, who passes the
    * planner's pseudo pact as `plannerPact` for their goals).
    */
+  /**
+   * The date of the workout card or evening reminder they quoted (swiped to reply to), from the sent message's
+   * request id (`card:<pact>:<member>:<date>`, `reminder:…`). Undefined for anything else.
+   */
+  private async quotedWorkout(replyTo: string | undefined): Promise<string | undefined> {
+    if (!replyTo) return undefined;
+    const sent = await this.store.getMessage(replyTo).catch(() => undefined);
+    const m = /^(card|reminder):.+:(\d{4}-\d{2}-\d{2})$/.exec(sent?.requestId ?? '');
+    return m?.[2];
+  }
+
   private async help(topic: HelpTopic, pact: Pact | undefined, member: Member, plannerPact?: Pact): Promise<string> {
     const today = localDate(this.now(), member.timeZone);
     if (topic === 'pact' && pact) return pactHelp(pact, member, today);

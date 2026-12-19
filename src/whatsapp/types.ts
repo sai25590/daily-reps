@@ -28,6 +28,8 @@ export interface InboundMessage {
   button?: { text: string; payload?: string };
   /** A tap on a button of an interactive message the app sent (inside the 24-hour window). */
   interactive?: { type?: string; button_reply?: { id: string; title: string } };
+  /** Set when the person swiped to reply to (quoted) one of the app's messages: that message's wamid. */
+  context?: { id?: string; from?: string };
 }
 
 export type DeliveryStatus = 'sent' | 'delivered' | 'read' | 'failed';
@@ -61,6 +63,8 @@ export type InboundEvent =
       text?: string;
       /** A tapped quick-reply button's payload, e.g. `done:2026-12-07` from a morning card. */
       payload?: string;
+      /** The wamid of the message they quoted (swiped to reply to), if any. */
+      replyTo?: string;
     };
 
 /**
@@ -120,6 +124,7 @@ export function extractEvents(payload: WebhookPayload): Array<{ dedupeId: string
             type: m.type,
             text: m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title,
             ...(m.button?.payload ? { payload: m.button.payload } : m.interactive?.button_reply?.id ? { payload: m.interactive.button_reply.id } : {}),
+            ...(m.context?.id ? { replyTo: m.context.id } : {}),
           },
         });
       }

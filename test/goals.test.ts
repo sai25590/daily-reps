@@ -183,7 +183,14 @@ describe('logging goals by text', () => {
     ]);
     const { say, store, coach, notifier } = await setup(pst('2026-12-16', '20:00'), planner);
     await store.saveGoalWeek(goalWeek());
-    expect(await say('did 4 puzzles and called mom', 'm1')).toBe('Logged 4 puzzles and the call. Puzzles 4/10');
+    // The model's line, then the app's own status for today as saved.
+    expect(await say('did 4 puzzles and called mom', 'm1')).toBe([
+      'Logged 4 puzzles and the call. Puzzles 4/10',
+      '',
+      '✅ Done today: Chess puzzles 4 puzzles · Call parents',
+      '⏳ Left today: Interview study: 1 h (evening) · Good sleep (yes or no?) · Keep calm (1–5?)',
+      '🎯 This week: 0 of 7 goals hit',
+    ].join('\n'));
     const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!;
     expect(week.log.map((l) => [l.goalId, l.amount, l.messageId])).toEqual([['chess-puzzles', 4, 'm1'], ['parents', 1, 'm1']]);
     expect(coach.answer).not.toHaveBeenCalled();
@@ -243,6 +250,23 @@ describe('logging goals by text', () => {
     expect(planner.intake).not.toHaveBeenCalled();
     await store.saveGoalWeek(goalWeek());
     expect(await say('how did Ravi do this week?', 'q2')).toBe('coach says hi');
+    expect(planner.intake).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a reply to the workout card to the coach, never the goals', async () => {
+    const planner = fakePlanner([], [{ handled: true, logs: [], reply: 'No worries, I didn\'t log anything.' }]);
+    const { store, coach, conversation, sent } = await setup(pst('2026-12-16', '23:49'), planner);
+    await store.saveGoalWeek(goalWeek());
+    await store.recordSent({ wamid: 'wamid.card', to: SAI, requestId: 'card:crew:sai:2026-12-16', template: 'workout_card_v2' });
+    await store.recordSent({ wamid: 'wamid.focus', to: SAI, requestId: 'focus:crew:sai:2026-12-16', template: 'text' });
+
+    await conversation.handle({ messageId: 'w1', from: SAI, type: 'text', text: 'i couldn\'t do today', replyTo: 'wamid.card' });
+    expect(planner.intake).not.toHaveBeenCalled();
+    expect(coach.answer.mock.calls[0]![0].question).toBe('(Replying to my workout card for Wednesday 2026-12-16) i couldn\'t do today');
+    expect(sent.find((s) => s.requestId === 'reply:w1')?.text).toBe('coach says hi');
+
+    // Quoting a goals message (the morning focus) still goes to the goals.
+    await conversation.handle({ messageId: 'w2', from: SAI, type: 'text', text: 'i couldn\'t do today', replyTo: 'wamid.focus' });
     expect(planner.intake).toHaveBeenCalledTimes(1);
   });
 
