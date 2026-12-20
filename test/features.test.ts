@@ -179,7 +179,7 @@ describe('cheers', () => {
     const { say, reply, sent, store } = await setup(pst('2026-12-05', '10:00'));
     await store.recordInbound(RAVI, pst('2026-12-05', '09:00').toISOString()); // Ravi wrote recently: plain text
     await say('cheer ravi you got this', 'c1');
-    expect(reply('c1')).toBe('👏 Sent your cheer to Ravi Kumar.');
+    expect(reply('c1')).toBe('👏 Sent your cheer to Ravi Kumar:\n> Sai cheered you on 👏: "you got this"');
     expect(sent.find((s) => s.requestId === 'cheer:c1:ravi')).toMatchObject({ to: RAVI, text: '📣 *Pact update*\n\nSai cheered you on 👏: "you got this"' });
     await say('cheer Hari', 'c2');
     expect(reply('c2')).toContain('Ravi Kumar');

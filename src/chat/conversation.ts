@@ -62,7 +62,13 @@ export class Conversation {
 
   async handle(m: IncomingMessage): Promise<void> {
     const log = this.logger.child({ from: maskPhone(m.from), messageId: m.messageId });
-    const reply = (text: string) => this.reply(`reply:${m.messageId}`, m.from, text);
+    // Every reply is also saved to the recent history (with what they said), so the coach and the router know what
+    // just happened: a cheer, a check-in, a usage reply, not only their own answers.
+    const said = m.text?.trim() || (m.payload ? `(tapped a button: ${m.payload})` : '(a message that isn\'t text)');
+    const reply = async (text: string) => {
+      await this.reply(`reply:${m.messageId}`, m.from, text);
+      await this.remember(m.from, said, text, log);
+    };
 
     const found = (await this.store.listPacts()).flatMap((p) => p.members.filter((x) => x.phone === m.from).map((x) => ({ pact: p, member: x })))[0];
     if (!found) {
@@ -195,9 +201,11 @@ export class Conversation {
   /** Cheer these partners on; none (a name that matched nobody) asks who. */
   private async cheer(pact: Pact, member: Member, to: Member[], message: string | undefined, messageId: string, log: Logger, reply: (text: string) => Promise<void>) {
     if (!to.length) return reply(`Who should I cheer on? Send "cheer" for everyone, or "cheer" and a name: ${pact.members.filter((x) => x.id !== member.id).map((x) => x.name).join(', ') || 'nobody else is in the pact yet'}.`);
-    for (const p of to) await this.notifier.update(`cheer:${messageId}:${p.id}`, p, `${member.name} cheered you on 👏${message ? `: "${message}"` : ''}`);
-    log.info({ pact: pact.id, member: member.id, to: to.length }, 'cheer');
-    return reply(`👏 Sent your cheer to ${to.map((x) => x.name).join(' and ')}.`);
+    const sent = `${member.name} cheered you on 👏${message ? `: "${message}"` : ''}`;
+    for (const p of to) await this.notifier.update(`cheer:${messageId}:${p.id}`, p, sent);
+    log.info({ pact: pact.id, member: member.id, to: to.length, message: !!message }, 'cheer');
+    // Exactly what they got, so "what did you send?" has an answer in the chat itself.
+    return reply(`👏 Sent your cheer to ${to.map((x) => x.name).join(' and ')}:\n> ${sent}`);
   }
 
   private async stats(pact: Pact, member: Member, log: Logger, reply: (text: string) => Promise<void>) {
@@ -230,9 +238,6 @@ export class Conversation {
     try {
       answer = await this.coach.answer({ question, facts: await this.facts(pact, member), history, owner: { pactId: pact.id, memberId: member.id } });
       log.info({ pact: pact.id, member: member.id, chars: answer.length, history: history.length }, 'coach answered');
-      const at = this.now().toISOString();
-      const turns: ChatTurn[] = [...history, { role: 'user', text: question, at }, { role: 'assistant', text: answer.slice(0, 2000), at }];
-      await this.store.saveChat(from, turns.slice(-HISTORY_TURNS));
     } catch (err) {
       log.error({ err }, 'coach could not answer');
       answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
@@ -295,9 +300,6 @@ export class Conversation {
     try {
       answer = await this.plannerCoach.answer({ question, facts, history, owner: { pactId: pact.id, memberId: member.id } });
       log.info({ planner: member.id, chars: answer.length, history: history.length }, 'coach answered');
-      const at = this.now().toISOString();
-      const turns: ChatTurn[] = [...history, { role: 'user', text: question, at }, { role: 'assistant', text: answer.slice(0, 2000), at }];
-      await this.store.saveChat(m.from, turns.slice(-HISTORY_TURNS));
     } catch (err) {
       log.error({ err }, 'coach could not answer');
       answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
@@ -373,6 +375,22 @@ export class Conversation {
   private async tellOthers(pact: Pact, member: Member, news: string, messageId: string) {
     for (const other of pact.members) {
       if (other.id !== member.id) await this.notifier.update(`partner:${messageId}:${other.id}`, other, news);
+    }
+  }
+
+  /**
+   * Add one exchange to the person's recent history (the last HISTORY_TURNS turns from the past 12 hours). A failure
+   * is logged, never thrown: the reply has already gone out.
+   */
+  private async remember(phone: string, said: string, answer: string, log: Logger) {
+    try {
+      const since = this.now().getTime() - HISTORY_MS;
+      const history = ((await this.store.getContact(phone))?.chat ?? []).filter((t) => Date.parse(t.at) >= since);
+      const at = this.now().toISOString();
+      const turns: ChatTurn[] = [...history, { role: 'user', text: said.slice(0, 1000), at }, { role: 'assistant', text: answer.slice(0, 2000), at }];
+      await this.store.saveChat(phone, turns.slice(-HISTORY_TURNS));
+    } catch (err) {
+      log.warn({ err }, 'could not save the chat history');
     }
   }
 

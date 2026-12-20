@@ -264,8 +264,7 @@ export class GoalService {
     const reply = missed.length
       ? missedText(missed, saved) + this.linkLine(pact, member, 'Add it on your goals page')
       : (result.reply || 'Logged.') + status + (result.change ? this.linkLine(pact, member, 'See your plan') : '');
-    const turns: ChatTurn[] = [...history, { role: 'user', text: text.slice(0, 1000), at }, { role: 'assistant', text: reply.slice(0, 2000), at }];
-    await this.store.saveChat(member.phone, turns.slice(-HISTORY_TURNS));
+    // The chat saves this exchange to the history (src/chat/conversation.ts), like every other reply.
     return reply;
   }
 
