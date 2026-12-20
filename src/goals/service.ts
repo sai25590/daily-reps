@@ -88,7 +88,7 @@ export class GoalService {
    * A message that isn't a pact command. Returns the reply, or undefined when it isn't about goals (the coach
    * answers it then).
    */
-  async handle(pact: Pact, member: Member, text: string, messageId: string): Promise<string | undefined> {
+  async handle(pact: Pact, member: Member, text: string, messageId: string, routed = false): Promise<string | undefined> {
     const contact = await this.store.getContact(member.phone);
     const planning = contact?.planning && this.now().getTime() - Date.parse(contact.planning.startedAt) < PLANNING_MS ? contact.planning : undefined;
 
@@ -99,8 +99,25 @@ export class GoalService {
 
     const today = this.today(member);
     const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
-    if (!week?.goals.length && !ADD_RE.test(clean(text))) return undefined;
+    // Without goals, only an add starts a week; unless the router already decided it's about goals.
+    if (!week?.goals.length && !routed && !ADD_RE.test(clean(text))) return undefined;
     return this.intake(pact, member, week, text, messageId, contact?.chat ?? []);
+  }
+
+  /**
+   * True when the message belongs to the goals before any routing: "plan my week", "goals", or anything during a
+   * planning conversation. The chat sends these straight to handle(), without asking the router.
+   */
+  async ownsDirectly(member: Member, text: string): Promise<boolean> {
+    if (isPlanCommand(text) || isGoalsCommand(text)) return true;
+    const planning = (await this.store.getContact(member.phone))?.planning;
+    return !!planning && this.now().getTime() - Date.parse(planning.startedAt) < PLANNING_MS;
+  }
+
+  /** This week's goal titles, for the router to tell a goal from a cheer or a workout. */
+  async titles(pact: Pact, member: Member): Promise<string[]> {
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(this.today(member))));
+    return (week?.goals ?? []).filter((g) => g.kind !== 'workout').map((g) => g.title);
   }
 
   // ---- planning --------------------------------------------------------------------------------------------

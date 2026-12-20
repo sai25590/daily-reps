@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from '../src/api/server';
 import { CheckInService } from '../src/checkin/service';
 import type { Coach } from '../src/chat/coach';
+import type { Router } from '../src/chat/router';
 import { Conversation, NOT_SIGNED_UP } from '../src/chat/conversation';
 import { helpTopic, mainHelp, pactHelp, plannerHelp } from '../src/chat/help';
 import { goalWeekId, type Goal, type GoalWeek } from '../src/goals/model';
@@ -48,7 +49,7 @@ const mayaWeek = (extra: Partial<GoalWeek> = {}): GoalWeek => ({
   createdAt: 'x', updatedAt: 'x', ...extra,
 });
 
-async function setup(at: Date, opts: { inWindow?: boolean; messaging?: Omit<GoalMessaging, 'plannerPact'> } = {}) {
+async function setup(at: Date, opts: { inWindow?: boolean; messaging?: Omit<GoalMessaging, 'plannerPact'>; router?: Router } = {}) {
   const store = new MemoryStore(() => at);
   await store.createPact(crew());
   await store.savePlannerPeople({ people: [maya()] });
@@ -64,7 +65,7 @@ async function setup(at: Date, opts: { inWindow?: boolean; messaging?: Omit<Goal
   const goals = new GoalService(store, unconfiguredGoalPlanner, notifier, silentLogger, () => at, { ...opts.messaging, plannerPact: () => planner.pact() });
   const coach = { configured: true, answer: vi.fn<Coach['answer']>(async () => 'pact coach') };
   const plannerCoach = { configured: true, answer: vi.fn<Coach['answer']>(async () => 'planner coach') };
-  const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals, planner, plannerCoach);
+  const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals, planner, plannerCoach, opts.router);
   const say = (from: string, text: string, id: string) => conversation.handle({ messageId: id, from, type: 'text', text });
   const reply = (id: string) => sent.find((s) => s.requestId === `reply:${id}`)?.text;
   return { store, sent, goals, planner, coach, plannerCoach, say, reply };
@@ -245,6 +246,17 @@ describe('a planner person in the chat', () => {
     const workout: Goal = { id: 'workout', title: 'Workout', kind: 'workout', target: 0 };
     const res = await goals.saveFromPage(pact, member, WEEK, { goals: [...GOALS, workout], days: {}, log: [] }, view.version);
     expect(res.status).toBe('invalid');
+  });
+});
+
+describe('routing for planner people', () => {
+  it('gives the pact note for a routed check-in, and asks the router as someone outside a pact', async () => {
+    const route = vi.fn<Router['route']>(async () => ({ route: 'checkin' as const, sure: true, checkin: { action: 'done' as const, day: 'today' as const } }));
+    const { say, reply, plannerCoach } = await setup(new Date('2026-12-16T17:00:00Z'), { router: { configured: true, route } });
+    await say(MAYA, 'finished my run', 'p1');
+    expect(reply('p1')).toContain('That\'s for the workout pact');
+    expect(route.mock.calls[0]![0]).toMatchObject({ inPact: false, partners: [], today: '' });
+    expect(plannerCoach.answer).not.toHaveBeenCalled();
   });
 });
 

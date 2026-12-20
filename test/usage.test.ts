@@ -11,6 +11,7 @@ import { StoreUsageMeter, tallyOf } from '../src/usage/meter';
 import { addUsage, costOf, emptyTally, emptyUsageMonth, priceFor, type Tally } from '../src/usage/model';
 import { fmtTokens, usageReport, usageText } from '../src/usage/report';
 import { isUsageCommand } from '../src/chat/conversation';
+import { GptRouter } from '../src/chat/router';
 import { noCards, noRoutine, silentLogger, testConfig } from './helpers';
 
 const AT = new Date('2026-12-16T10:00:00Z');
@@ -85,6 +86,35 @@ describe('model usage', () => {
   it('never lets a store error lose the reply', async () => {
     const meter = new StoreUsageMeter({ addUsage: async () => { throw new Error('cosmos down'); } }, silentLogger, () => AT);
     await expect(meter.record({ feature: 'coach', model: 'm', owner: { pactId: 'crew' }, tally: tally({}) })).resolves.toBeUndefined();
+  });
+});
+
+describe('the AI router', () => {
+  it('returns the route, keeps only known partner ids, and is metered as "router"', async () => {
+    const parse = vi.fn(async (_p: unknown) => ({
+      status: 'completed', output: [], usage: { input_tokens: 700, output_tokens: 40 },
+      output_parsed: { route: 'cheer', sure: true, checkin: { action: '', day: 'today' }, score: '', cheer: { to: ['b', 'zz'], message: ' great job ' } },
+    }));
+    const record = vi.fn(async () => {});
+    const router = new GptRouter({ responses: { parse } } as never, 'gpt-5.5', { record });
+    const r = await router.route({
+      name: 'Sai', now: 'Saturday 2026-12-19, 11:07', inPact: true, partners: [{ id: 'b', name: 'Hari' }], today: 'Saturday, a challenge day: done ✓',
+      goals: ['Zscaler prep'], quoted: '', history: [], message: 'Cheers to hari', owner: { pactId: 'crew', memberId: 'a' },
+    });
+    expect(r).toEqual({ route: 'cheer', sure: true, cheer: { to: ['b'], message: 'great job' } });
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ feature: 'router', model: 'gpt-5.5', owner: { pactId: 'crew', memberId: 'a' } }));
+    const params = parse.mock.calls[0]![0] as { input: { content: string }[] };
+    expect(params.input.at(-1)!.content).toContain('Partners (id: name): b: Hari.');
+    expect(params.input.at(-1)!.content).toContain('The message:\nCheers to hari');
+  });
+
+  it('drops check-in details the route doesn\'t use', async () => {
+    const parse = vi.fn(async () => ({
+      status: 'completed', output: [],
+      output_parsed: { route: 'checkin', sure: true, checkin: { action: 'excuse', day: 'yesterday' }, score: '142', cheer: { to: [], message: '' } },
+    }));
+    const r = await new GptRouter({ responses: { parse } } as never, 'm').route({ name: 'Sai', now: '', inPact: true, partners: [], today: '', goals: [], quoted: '', history: [], message: 'sick yesterday, excuse it' });
+    expect(r).toEqual({ route: 'checkin', sure: true, checkin: { action: 'excuse', day: 'yesterday' } });
   });
 });
 
@@ -171,6 +201,12 @@ describe('usage report', () => {
     ].join('\n'));
     expect(usageText(pact(), undefined, 'a', '2026-12', '2026-12-16')).toBe('🤖 *Your AI use in December 2026*\nNothing yet this month.');
     expect([fmtTokens(312), fmtTokens(28_400), fmtTokens(312_000), fmtTokens(1_250_000)]).toEqual(['312', '28.4k', '312k', '1.25M']);
+  });
+
+  it('names the router\'s calls in the usage reply', () => {
+    const u = addUsage(emptyUsageMonth('crew', '2026-12'), { owner: { pactId: 'crew', memberId: 'a' }, feature: 'router', model: 'gpt-5.5', at: '2026-12-16T10:00:00Z', tally: tally({ input: 800, output: 50 }) });
+    const both = addUsage(u, { owner: { pactId: 'crew', memberId: 'a' }, feature: 'coach', model: 'gpt-5.5', at: '2026-12-16T10:00:00Z', tally: tally({ input: 2000 }) });
+    expect(usageText(pact(), both, 'a', '2026-12', '2026-12-16')).toContain('- understanding your messages 1 · questions 1');
   });
 
   it('knows a question about usage, and leaves a goal about phone usage alone', () => {

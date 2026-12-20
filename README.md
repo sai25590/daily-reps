@@ -228,6 +228,7 @@ npm install
 | `STORE_DRIVER` | Leave it as `memory` | Where the inbox, outbox, statuses, opt-outs, pacts and week plans are kept. `memory` is lost when the server restarts, which is fine locally. Azure uses `cosmos` |
 | `AZURE_OPENAI_ENDPOINT` | Optional. `azd env get-value AZURE_OPENAI_ENDPOINT`, after the Azure OpenAI resource exists (section 3.6) | Turns on the AI planner, which writes each week's workouts. Empty: the page says the planner isn't set up and you write weeks by hand. It's an address, not a secret: there is no key, the server signs in with your `az login` |
 | `PLANNER_MODEL` | Leave it as `gpt-5.5` | Which Azure OpenAI deployment writes the plans |
+| `ROUTER_MODEL` | Leave it empty | Which deployment reads each chat message that no exact command matched, and decides which feature it's for (see *How messages are routed*). Empty means the same as `PLANNER_MODEL`. It exists so routing can later move to a smaller, cheaper deployment without touching the planner. |
 | `MORNING_CARD_TEMPLATE` | Leave it as `workout_card_v2` | The name of the morning card template you made in WhatsApp Manager (1.1). Change it only if you named the template differently |
 | `CARD_LINK_BUTTON` | Leave it as `true` | Whether that template starts with the **Show me how** link button (1.1). `workout_card_v2` does; set `false` only if you go back to the older `workout_card`, which has no link. Wrong: Meta refuses every card |
 | `PARTNER_UPDATE_TEMPLATE`, `EVENING_REMINDER_TEMPLATE`, `WEEKLY_SUMMARY_TEMPLATE` | Leave them as `partner_update`, `evening_reminder`, `weekly_summary_v2` | The names of the three templates in 1.2. Used only for someone who hasn't messaged the number in the last 24 hours; everyone else gets plain text. Change them only if you named the templates differently, or to go back to the older `weekly_summary` (with `SUMMARY_LINK_BUTTON=false`) |
@@ -408,7 +409,36 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
 - **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
 
-<a id="questions"></a>**Questions.** Any other message from a pact member goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. When a member swipe-replies to (quotes) their workout card or the evening reminder, for example "i couldn't do today", the message always goes to the coach, never to the goals. The coach is told which day's card it was, and lays out the choices for that day: `excuse` (sick or travelling), `swap` to a later optional day, or let it close as a miss and what that would cost. It never checks anyone in itself. This works because Meta's webhook says which message was quoted (`context.id`), and the app looks that up in the `messages` container, where every sent message is stored with its request id. A number that's in no pact and not on the weekly planner is told it isn't signed up, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+<a id="questions"></a>**Questions.** A message the router sends to the coach (see *How messages are routed* below) goes to the same GPT-5.5 deployment as the planner (3.6), which answers in the chat, for example "summarize my week" or "how did my partners do?". It's given the pact's facts (members, schedule, this week's and last week's plans, everyone's check-ins) and told to answer only from them. It's also given what's unpaid, so "what do I owe?" works, and the asking member's own weekly goals (never anyone else's). Every member can see every other member's check-ins. The coach remembers the last 3 questions and answers from the past 12 hours (kept with the contact in Cosmos `contacts`), so a follow-up like "and Hari?" makes sense. When a member swipe-replies to (quotes) their workout card or the evening reminder, for example "i couldn't do today", the message always goes to the coach, never to the goals. The coach is told which day's card it was, and lays out the choices for that day: `excuse` (sick or travelling), `swap` to a later optional day, or let it close as a miss and what that would cost. It never checks anyone in itself. This works because Meta's webhook says which message was quoted (`context.id`), and the app looks that up in the `messages` container, where every sent message is stored with its request id. A number that's in no pact and not on the weekly planner is told it isn't signed up, without calling the model. Without the planner set up, questions get a short note instead of an answer, and check-ins still work.
+
+<a id="routing"></a>**How messages are routed.** Each message from a member goes through two steps:
+
+1. **Exact commands first (no AI, instant, free):**
+   - The card's buttons.
+   - `done`, `steps`, `swap`, `excuse`.
+   - `score …`.
+   - `cheer …` or `kudos …`. `cheers` counts only with a partner's name after it ("cheers to hari"); otherwise it might just mean thanks.
+   - `stats`, `usage`, `paid`, `help`.
+   - `plan my week`, `goals`, and anything during a planning conversation.
+2. **Everything else goes to the AI router** (`src/chat/router.ts`, deployment `ROUTER_MODEL`). It reads the message, a short summary (partners, today's workout and check-in, this week's goal titles, which message was quoted) and the last few messages. Then it picks one feature and the app runs it:
+
+   | Route | What the app does | Example |
+   |---|---|---|
+   | `checkin` | Checks in: done, steps, swap or excuse, for today or yesterday. Only when the router is *sure*; if not, the coach explains the choices | "finished my workout", "sick today, excuse me" |
+   | `score` | Records a challenge result | "142 pushups", "plank 1:35" |
+   | `cheer` | Cheers the partners it names | "Cheers to hari", "great job everyone" |
+   | `paid` | Marks the debt paid. Only when the router is *sure* | "I donated to the food bank" |
+   | `stats`, `usage`, `help` | The same reply as the command | "show my streak" |
+   | `goals` | The goals AI logs or changes goals | "read zscaler 20 min", "what's left?" |
+   | `coach` | The coach answers | "I couldn't do today", "how did Hari do?" |
+
+   Some messages never go to the goals AI:
+   - A reply quoting the workout card or the evening reminder goes to the coach instead, and a check-in from such a reply is for the card's day.
+   - "I couldn't do today" goes to the coach, which explains `excuse`, `swap` or a miss. The router never excuses a day on its own.
+
+   People on the weekly planner only get the same router. The pact's routes (check-in, score, cheer, paid, stats) get a short "that's for the workout pact" note.
+
+If the router fails or no model is set up, the app falls back to the old path: goals first, then the coach. Every routed message logs `message routed` (3.5). Each routing call costs about 1,000 tokens (under a cent) and is counted as `router` in usage (3.8).
 
 <a id="help"></a>**Help.** Daily Reps does two things, the workout pact and the weekly planner, and `help` shows each person the ones they use. `hi`, `hello`, `menu` and `?` get the same reply, since that's what a newcomer usually sends first.
 - **A pact member** gets a short reply with both: *Your workout pact* (the essentials and where today stands, like "Thursday, a workout day: not done yet") and *Your weekly planner* (plan, log, check, and "This week: 2 of 5 goals hit").
@@ -583,6 +613,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `check-in` | app | A member tapped a button or sent done / steps / swap / excuse. `action`, `date`, and `changed: false` when nothing changed (already done, no optional day left, …) |
 | `coach answered` / `coach could not answer` | app | A question went to GPT-5.5. On failure the member is told to try again; `err` says why |
 | `usage sent` | app | A member asked for their AI use (`usage`, "my token usage?"); the app answered from the stored tokens |
+| `message routed` | app | The AI router picked a feature for a message: `route`, `sure`, the check-in `action` and `day` when it's one, and `ms`. Never the message text. `router failed; falling back…` means the old path answered (goals, then the coach) |
 | `reply to the workout card` | app | A member quoted their workout card or reminder; the message went to the coach (`date` is the card's day) |
 | `message from a number in no pact` | app | Someone in no pact and not on the weekly planner wrote to the number |
 
@@ -645,7 +676,7 @@ Your own `az login` account can't read Key Vault secrets, by design. Only the ma
 
 | Deployment | Job |
 |---|---|
-| `gpt-5.5` | Writes each week's workouts, and answers members' questions in the chat (`PLANNER_MODEL`) |
+| `gpt-5.5` | Writes each week's workouts, answers members' questions in the chat, and routes chat messages (`PLANNER_MODEL`, `ROUTER_MODEL`) |
 | `gpt-image-2.5-sunburst` | Draws the middle pose for each exercise animation (3.7), only when you run that script on your PC. The app never calls it. About one image a minute; billed per image |
 
 - **Why Azure OpenAI and not Claude:** Claude on Azure is sold through Azure Marketplace, which Visual Studio (credit) subscriptions can't buy from. Azure OpenAI is sold by Microsoft directly, so it runs on your credits.
@@ -709,10 +740,11 @@ Plans made before the import have no library ids, so their page shows no animati
 
 ### 3.8 What the AI costs, per member
 
-Every call the app makes to the model is counted, so you can see what each member costs and, later, set limits per member. Four things call the model:
+Every call the app makes to the model is counted, so you can see what each member costs and, later, set limits per member. Five things call the model:
 
 | Feature | When | Charged to |
 |---|---|---|
+| `router` | A chat message that no exact command matched is read, to pick the feature it's for (about 1,000 tokens) | That member |
 | `coach` | A member asks a question in the chat | That member |
 | `goal-plan` | A member plans their week of goals ("plan my week") | That member |
 | `goal-intake` | A member texts in what they did, or a change to their goals | That member |
@@ -832,6 +864,7 @@ src/
   chat/                 conversation.ts: every message that isn't STOP/START (check-ins, help, questions), for pact
                         members and planner-only people; help.ts: what "help", "help pact" and "help planner" say;
                         coach.ts: GPT-5.5 answers questions from the pact's (or the planner's) facts and the recent conversation
+                        router.ts: picks the feature for a message no exact command matched (cheer, check-in, goals, coach…)
   planner/              model.ts: people on the weekly planner without a pact, shown to the goals code as the pseudo
                         pact "planner"; directory.ts: finds them by phone
   goals/                model.ts: weekly goals (count, time, days, daily, task, feel, workout) and their progress;

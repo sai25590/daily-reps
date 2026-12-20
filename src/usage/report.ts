@@ -100,7 +100,7 @@ function roundAll(features: Partial<Record<Feature, Spend>>): Partial<Record<Fea
   return Object.fromEntries(Object.entries(features).map(([f, s]) => [f, { ...s, cost: round(s.cost) }]));
 }
 
-const FEATURE_NAMES: Record<Feature, string> = { coach: 'questions', 'goal-intake': 'goal logs and changes', 'goal-plan': 'planning your goals', 'week-plan': 'the weekly workout plan' };
+const FEATURE_NAMES: Record<Feature, string> = { router: 'understanding your messages', coach: 'questions', 'goal-intake': 'goal logs and changes', 'goal-plan': 'planning your goals', 'week-plan': 'the weekly workout plan' };
 
 /** 312 → "312", 28_400 → "28.4k", 312_000 → "312k", 1_250_000 → "1.25M". */
 export const fmtTokens = (n: number) =>

@@ -6,7 +6,7 @@
  */
 
 /** Which part of the app made a model call. */
-export const FEATURES = ['coach', 'goal-plan', 'goal-intake', 'week-plan'] as const;
+export const FEATURES = ['router', 'coach', 'goal-plan', 'goal-intake', 'week-plan'] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** Who a call is charged to: a member of a pact, or the pact as a whole (the weekly workout plan). */

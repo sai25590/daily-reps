@@ -6,6 +6,7 @@ import { GoalLinks, RecordLinks, WorkoutLinks } from './card/link';
 import { CardService } from './card/service';
 import { Catalog } from './exercise/catalog';
 import { GptCoach, PLANNER_INSTRUCTIONS, unconfiguredCoach, type Coach } from './chat/coach';
+import { GptRouter, unconfiguredRouter, type Router } from './chat/router';
 import { PlannerDirectory } from './planner/directory';
 import { GptGoalPlanner, unconfiguredGoalPlanner } from './goals/planner';
 import { GoalService } from './goals/service';
@@ -51,6 +52,8 @@ async function main() {
   // People on the weekly planner only, without a pact (src/planner, /setup/planner), and their coach.
   const plannerPeople = new PlannerDirectory(store);
   const plannerCoach: Coach = openai ? new GptCoach(openai, config.PLANNER_MODEL, meter, PLANNER_INSTRUCTIONS) : unconfiguredCoach;
+  // Reads each chat message no exact command matched, and picks the feature it's for (README "How messages are routed").
+  const router: Router = openai ? new GptRouter(openai, config.ROUTER_MODEL || config.PLANNER_MODEL, meter) : unconfiguredRouter;
   // The conversation queues its replies with the runner, which in turn runs the conversation: tie the knot lazily.
   let conversation: Conversation | undefined;
   let todoConversation: TodoConversation | undefined;
@@ -105,6 +108,7 @@ async function main() {
     goals,
     plannerPeople,
     plannerCoach,
+    router,
   );
   const routine = new RoutineService(store, notifier, logger, undefined, { token: recordToken, base, button: config.SUMMARY_LINK_BUTTON }, goals);
 
