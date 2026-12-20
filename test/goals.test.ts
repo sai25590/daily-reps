@@ -189,7 +189,8 @@ describe('logging goals by text', () => {
       '',
       '✅ Done today: Chess puzzles 4 puzzles · Call parents',
       '⏳ Left today: Interview study: 1 h (evening) · Good sleep (yes or no?) · Keep calm (1–5?)',
-      '🎯 This week: 0 of 7 goals hit',
+      '📅 Today: 2 done, 3 left',
+      '🎯 This week: 0 of 7 goals finished',
     ].join('\n'));
     const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', WEEK)))!;
     expect(week.log.map((l) => [l.goalId, l.amount, l.messageId])).toEqual([['chess-puzzles', 4, 'm1'], ['parents', 1, 'm1']]);

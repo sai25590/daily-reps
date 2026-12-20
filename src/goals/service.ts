@@ -538,12 +538,12 @@ export class GoalService {
     return result;
   }
 
-  /** For help: "This week: 2 of 5 goals hit", or that there are none yet. */
+  /** For help: "This week: 2 of 5 goals finished", or that there are none yet. */
   async weekLine(pact: Pact, member: Member): Promise<string> {
     const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(this.today(member))));
     if (!week?.goals.length) return 'No goals for this week yet';
     const p = await this.progress(pact, member, week);
-    return `This week: ${p.filter((x) => x.hit).length} of ${p.length} goals hit`;
+    return `This week: ${p.filter((x) => x.hit).length} of ${p.length} goals finished`;
   }
 
   /** Every pact, and the planner's pseudo pact when anyone is on it: for the morning focus and evening check-in. */
@@ -737,7 +737,7 @@ export function openToday(week: GoalWeek, today: string): string[] {
 
 /**
  * The status under a log or change reply: what's done today (with amounts), what's still open today (as the
- * evening check-in lists it), and how many goals are hit this week. Workouts are left to the card.
+ * evening check-in lists it), today's counts of both, and how many goals have reached their whole week's target. Workouts are left to the card.
  */
 export function statusText(week: GoalWeek, today: string, progress: GoalProgress[]): string {
   const byId = new Map(week.goals.map((g) => [g.id, g] as [string, Goal]));
@@ -757,7 +757,10 @@ export function statusText(week: GoalWeek, today: string, progress: GoalProgress
   return [
     `✅ Done today: ${done.join(' · ') || 'nothing yet'}`,
     `⏳ Left today: ${left.join(' · ') || 'nothing, you\'re clear 🎉'}`,
-    `🎯 This week: ${hit} of ${progress.length} goals hit`,
+    // Counts for today next to the week's, so a log always moves a number: a weekly goal only counts as
+    // finished once its whole week's target is reached (7 of 7 nights), which one log rarely does.
+    `📅 Today: ${done.length} done, ${left.length} left`,
+    `🎯 This week: ${hit} of ${progress.length} goals finished`,
   ].join('\n');
 }
 
