@@ -319,7 +319,7 @@ describe('routing a message the exact commands miss', () => {
     const planner = fakePlanner();
     const { say, store, coach, sent } = await setup(pst('2026-12-16', '11:07'), planner, { router });
     await store.saveGoalWeek(goalWeek());
-    expect(await say('Way to go Ravi, great job', 'r1')).toBe('👏 Sent your cheer to Ravi.');
+    expect(await say('Way to go Ravi, great job', 'r1')).toBe('👏 Sent your cheer to Ravi:\n> Sai cheered you on 👏: "great job"');
     expect(sent.find((s) => s.requestId === 'cheer:r1:ravi')?.text).toContain('Sai cheered you on 👏: "great job"');
     expect(planner.intake).not.toHaveBeenCalled();
     expect(coach.answer).not.toHaveBeenCalled();
@@ -328,6 +328,21 @@ describe('routing a message the exact commands miss', () => {
     expect(input.goals).toContain('Chess puzzles');
     expect(input.goals).not.toContain('Workout');
     expect(input.today).toContain('Wednesday');
+  });
+
+  it('remembers what was sent, so "what did you send?" has an answer', async () => {
+    const router = routed({ route: 'cheer', sure: true, cheer: { to: ['ravi'], message: 'Cheers to you and Shonu!' } }, { route: 'coach', sure: true });
+    const { say, store, coach } = await setup(pst('2026-12-16', '12:54'), fakePlanner(), { router });
+    await say('send cheers to ravi and shonu', 'h1');
+    expect((await store.getContact(SAI))!.chat!.map((t) => [t.role, t.text])).toEqual([
+      ['user', 'send cheers to ravi and shonu'],
+      ['assistant', '👏 Sent your cheer to Ravi:\n> Sai cheered you on 👏: "Cheers to you and Shonu!"'],
+    ]);
+    await say('what is the exact message you sent?', 'h2');
+    expect(coach.answer.mock.calls[0]![0].history!.map((t) => t.text)).toContain('👏 Sent your cheer to Ravi:\n> Sai cheered you on 👏: "Cheers to you and Shonu!"');
+    // The router saw the cheer too, and the coach's answer joined the history once.
+    expect(router.route.mock.calls[1]![0].history).toHaveLength(2);
+    expect((await store.getContact(SAI))!.chat!.map((t) => t.text).slice(-2)).toEqual(['what is the exact message you sent?', 'coach says hi']);
   });
 
   it('checks in when it\'s sure, and tells the partners', async () => {
