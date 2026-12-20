@@ -1,7 +1,7 @@
-import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInResult, type CheckInService } from '../checkin/service';
+import { isPaidCommand, parseCommand, parsePayload, totals, weekday, type CheckInAction, type CheckInResult, type CheckInService } from '../checkin/service';
 import { DAY_CLOSES, formatMoney, isRequired, localTime, payee, swappedInto, type CheckIn } from '../checkin/model';
 import { RECORD_LINK_DAYS } from '../card/link';
-import { formatScore, parseScore } from '../checkin/score';
+import { formatScore, parseScore, type Score } from '../checkin/score';
 import type { Logger } from '../logger';
 import { maskPhone } from '../logger';
 import type { Notifier } from '../notify/notifier';
@@ -11,6 +11,7 @@ import type { ChatTurn, Store } from '../store/types';
 import type { GoalService } from '../goals/service';
 import type { PlannerDirectory } from '../planner/directory';
 import type { Coach } from './coach';
+import { unconfiguredRouter, type Router } from './router';
 import { usageText } from '../usage/report';
 import { helpTopic, mainHelp, pactHelp, plannerHelp, type HelpTopic } from './help';
 
@@ -19,6 +20,8 @@ const MAX_TEXT = 4000;
 /** The coach sees this many earlier turns (3 questions and answers), if they're recent. */
 const HISTORY_TURNS = 6;
 const HISTORY_MS = 12 * 3600_000;
+/** The router sees fewer earlier turns: enough for "same for yesterday". */
+const ROUTER_TURNS = 4;
 
 /** Said to a number that's in no pact and not on the weekly planner. */
 export const NOT_SIGNED_UP = 'This number isn\'t signed up for Daily Reps yet. Ask whoever runs it to add you: to a workout pact, or to the weekly planner.';
@@ -53,6 +56,8 @@ export class Conversation {
     private readonly planner?: PlannerDirectory,
     /** The coach for planner-only people (PLANNER_INSTRUCTIONS). Unset: their questions get help instead. */
     private readonly plannerCoach?: Coach,
+    /** Picks the feature for a message no exact command matched (src/chat/router.ts). Unset: goals, then the coach. */
+    private readonly router: Router = unconfiguredRouter,
   ) {}
 
   async handle(m: IncomingMessage): Promise<void> {
@@ -73,11 +78,7 @@ export class Conversation {
     if (tapped || typed) {
       const action = tapped?.action ?? typed!;
       const date = tapped?.date ?? localDate(this.now(), member.timeZone);
-      const result = await this.checkIns.checkIn(pact, member, action, date, tapped ? 'button' : 'text', m.messageId);
-      log.info({ pact: pact.id, member: member.id, action, date, changed: !!result.news }, 'check-in');
-      await reply(this.withRecord(pact, member, result));
-      if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
-      return;
+      return this.checkIn(pact, member, action, date, tapped ? 'button' : 'text', m.messageId, log, reply);
     }
 
     const text = m.text?.trim();
@@ -87,49 +88,140 @@ export class Conversation {
       log.info({ pact: pact.id, member: member.id, topic }, 'help');
       return reply(await this.help(topic, pact, member));
     }
+    const partners = pact.members.filter((x) => x.id !== member.id);
     const score = parseScore(text);
-    if (score) {
-      const result = await this.checkIns.score(pact, member, score, m.messageId);
-      log.info({ pact: pact.id, member: member.id, score }, 'score');
-      await reply(this.withRecord(pact, member, result));
-      if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
-      return;
-    }
-    const cheer = parseCheer(text, pact.members.filter((x) => x.id !== member.id));
-    if (cheer) {
-      if (!cheer.to.length) return reply(`Who should I cheer on? Send "cheer" for everyone, or "cheer" and a name: ${pact.members.filter((x) => x.id !== member.id).map((x) => x.name).join(', ') || 'nobody else is in the pact yet'}.`);
-      for (const to of cheer.to) {
-        await this.notifier.update(`cheer:${m.messageId}:${to.id}`, to, `${member.name} cheered you on 👏${cheer.message ? `: "${cheer.message}"` : ''}`);
-      }
-      log.info({ pact: pact.id, member: member.id, to: cheer.to.length }, 'cheer');
-      return reply(`👏 Sent your cheer to ${cheer.to.map((x) => x.name).join(' and ')}.`);
-    }
-    if (isStatsCommand(text)) {
-      log.info({ pact: pact.id, member: member.id }, 'record link sent');
-      if (!this.recordLink) return reply('Your track record isn\'t available yet.');
-      return reply(`📈 *Your track record*\n${this.recordLink(pact, member)}\n\nYour streak, every day since the pact started, and how everyone is doing. The link is just for you and works for ${RECORD_LINK_DAYS} days.`);
-    }
-    if (isUsageCommand(text)) {
-      log.info({ pact: pact.id, member: member.id }, 'usage sent');
-      return reply(await this.usage(pact, member));
-    }
-    if (isPaidCommand(text)) {
-      const result = await this.checkIns.pay(pact, member);
-      log.info({ pact: pact.id, member: member.id, changed: !!result.news }, 'paid');
-      await reply(result.reply);
-      if (result.news) await this.tellOthers(pact, member, result.news, m.messageId);
-      return;
-    }
-
-    // A swipe-reply to the workout card or reminder is about the workout, never the goals ("i couldn't do today").
-    const workoutDate = await this.quotedWorkout(m.replyTo);
-    if (this.goals && !workoutDate) {
+    if (score) return this.score(pact, member, score, m.messageId, log, reply);
+    const cheer = parseCheer(text, partners);
+    if (cheer) return this.cheer(pact, member, cheer.to, cheer.message, m.messageId, log, reply);
+    if (isStatsCommand(text)) return this.stats(pact, member, log, reply);
+    if (isUsageCommand(text)) return this.sendUsage(pact, member, log, reply);
+    if (isPaidCommand(text)) return this.paid(pact, member, m.messageId, log, reply);
+    if (this.goals && (await this.goals.ownsDirectly(member, text))) {
       const answer = await this.goals.handle(pact, member, text, m.messageId);
       if (answer !== undefined) return reply(answer);
     }
 
+    // No exact command: the router picks the feature. A swipe-reply to the workout card or reminder is about the
+    // workout, never the goals ("i couldn't do today"), and a check-in from it is for the card's day.
+    const quoted = await this.quoted(m.replyTo);
+    const workoutDate = quoted?.workoutDate;
+    const today = localDate(this.now(), member.timeZone);
+    const r = await this.route(pact, member, text, quoted?.text ?? '', partners, log, today);
+    const ask = () => this.askCoach(pact, member, m.from, text, workoutDate, log, reply);
+    if (r) {
+      switch (r.route) {
+        case 'checkin': {
+          if (!r.sure || !r.checkin) return ask();
+          const date = workoutDate ?? (r.checkin.day === 'yesterday' ? addDays(today, -1) : today);
+          return this.checkIn(pact, member, r.checkin.action, date, 'text', m.messageId, log, reply);
+        }
+        case 'score': {
+          const parsed = r.score ? parseScore(`score ${r.score}`) : undefined;
+          return parsed ? this.score(pact, member, parsed, m.messageId, log, reply) : ask();
+        }
+        case 'cheer':
+          return this.cheer(pact, member, partners.filter((p) => r.cheer?.to.includes(p.id)), r.cheer?.message, m.messageId, log, reply);
+        case 'paid':
+          return r.sure ? this.paid(pact, member, m.messageId, log, reply) : ask();
+        case 'stats':
+          return this.stats(pact, member, log, reply);
+        case 'usage':
+          return this.sendUsage(pact, member, log, reply);
+        case 'help':
+          return reply(await this.help('main', pact, member));
+        case 'goals': {
+          if (!this.goals || workoutDate) return ask();
+          const answer = await this.goals.handle(pact, member, text, m.messageId, true);
+          return answer !== undefined ? reply(answer) : ask();
+        }
+        case 'coach':
+          return ask();
+      }
+    }
+
+    // No router (no model, or it failed): goals first, then the coach, as before.
+    if (this.goals && !workoutDate) {
+      const answer = await this.goals.handle(pact, member, text, m.messageId);
+      if (answer !== undefined) return reply(answer);
+    }
+    return ask();
+  }
+
+  /**
+   * The router's pick for a message, or undefined when there's no model or the call fails (the caller then falls
+   * back to goals, then the coach). Logs the route, never the message.
+   */
+  private async route(pact: Pact, member: Member, text: string, quoted: string, partners: Member[], log: Logger, today: string, inPact = true) {
+    if (!this.router.configured) return undefined;
+    const started = Date.now();
+    try {
+      const contact = await this.store.getContact(member.phone);
+      const since = this.now().getTime() - HISTORY_MS;
+      const r = await this.router.route({
+        name: member.name,
+        now: `${weekday(today)} ${today}, ${localTime(this.now(), member.timeZone)}`,
+        inPact,
+        partners: partners.map((p) => ({ id: p.id, name: p.name })),
+        today: inPact ? await this.todayLine(pact, member, today) : '',
+        goals: this.goals ? await this.goals.titles(pact, member) : [],
+        quoted,
+        history: (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-ROUTER_TURNS),
+        message: text,
+        owner: { pactId: pact.id, memberId: member.id },
+      });
+      log.info({ pact: pact.id, member: member.id, route: r.route, sure: r.sure, ...(r.checkin ? { action: r.checkin.action, day: r.checkin.day } : {}), ms: Date.now() - started }, 'message routed');
+      return r;
+    } catch (err) {
+      log.error({ err, ms: Date.now() - started }, 'router failed; falling back to goals, then the coach');
+      return undefined;
+    }
+  }
+
+  /** A check-in (button, typed or routed): the reply with the record link, and the news for the partners. */
+  private async checkIn(pact: Pact, member: Member, action: CheckInAction, date: string, via: CheckIn['via'], messageId: string, log: Logger, reply: (text: string) => Promise<void>) {
+    const result = await this.checkIns.checkIn(pact, member, action, date, via, messageId);
+    log.info({ pact: pact.id, member: member.id, action, date, changed: !!result.news }, 'check-in');
+    await reply(this.withRecord(pact, member, result));
+    if (result.news) await this.tellOthers(pact, member, result.news, messageId);
+  }
+
+  private async score(pact: Pact, member: Member, score: Score, messageId: string, log: Logger, reply: (text: string) => Promise<void>) {
+    const result = await this.checkIns.score(pact, member, score, messageId);
+    log.info({ pact: pact.id, member: member.id, score }, 'score');
+    await reply(this.withRecord(pact, member, result));
+    if (result.news) await this.tellOthers(pact, member, result.news, messageId);
+  }
+
+  /** Cheer these partners on; none (a name that matched nobody) asks who. */
+  private async cheer(pact: Pact, member: Member, to: Member[], message: string | undefined, messageId: string, log: Logger, reply: (text: string) => Promise<void>) {
+    if (!to.length) return reply(`Who should I cheer on? Send "cheer" for everyone, or "cheer" and a name: ${pact.members.filter((x) => x.id !== member.id).map((x) => x.name).join(', ') || 'nobody else is in the pact yet'}.`);
+    for (const p of to) await this.notifier.update(`cheer:${messageId}:${p.id}`, p, `${member.name} cheered you on 👏${message ? `: "${message}"` : ''}`);
+    log.info({ pact: pact.id, member: member.id, to: to.length }, 'cheer');
+    return reply(`👏 Sent your cheer to ${to.map((x) => x.name).join(' and ')}.`);
+  }
+
+  private async stats(pact: Pact, member: Member, log: Logger, reply: (text: string) => Promise<void>) {
+    log.info({ pact: pact.id, member: member.id }, 'record link sent');
+    if (!this.recordLink) return reply('Your track record isn\'t available yet.');
+    return reply(`📈 *Your track record*\n${this.recordLink(pact, member)}\n\nYour streak, every day since the pact started, and how everyone is doing. The link is just for you and works for ${RECORD_LINK_DAYS} days.`);
+  }
+
+  private async sendUsage(pact: Pact, member: Member, log: Logger, reply: (text: string) => Promise<void>) {
+    log.info({ pact: pact.id, member: member.id }, 'usage sent');
+    return reply(await this.usage(pact, member));
+  }
+
+  private async paid(pact: Pact, member: Member, messageId: string, log: Logger, reply: (text: string) => Promise<void>) {
+    const result = await this.checkIns.pay(pact, member);
+    log.info({ pact: pact.id, member: member.id, changed: !!result.news }, 'paid');
+    await reply(result.reply);
+    if (result.news) await this.tellOthers(pact, member, result.news, messageId);
+  }
+
+  /** The pact coach's answer, from the pact's facts and the recent chat; told which card it is when they quoted one. */
+  private async askCoach(pact: Pact, member: Member, from: string, text: string, workoutDate: string | undefined, log: Logger, reply: (text: string) => Promise<void>) {
     if (!this.coach.configured) return reply(`I can't answer questions yet (no AI model is set up).\n\n${await this.help('main', pact, member)}`);
-    const contact = await this.store.getContact(m.from);
+    const contact = await this.store.getContact(from);
     const since = this.now().getTime() - HISTORY_MS;
     const history = (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
     const question = `${workoutDate ? `(Replying to my workout card for ${weekday(workoutDate)} ${workoutDate}) ` : ''}${text.slice(0, 1000)}`;
@@ -140,7 +232,7 @@ export class Conversation {
       log.info({ pact: pact.id, member: member.id, chars: answer.length, history: history.length }, 'coach answered');
       const at = this.now().toISOString();
       const turns: ChatTurn[] = [...history, { role: 'user', text: question, at }, { role: 'assistant', text: answer.slice(0, 2000), at }];
-      await this.store.saveChat(m.from, turns.slice(-HISTORY_TURNS));
+      await this.store.saveChat(from, turns.slice(-HISTORY_TURNS));
     } catch (err) {
       log.error({ err }, 'coach could not answer');
       answer = 'Sorry, I couldn\'t answer that just now. Try again in a minute.';
@@ -161,15 +253,30 @@ export class Conversation {
       if (topic === 'pact') return reply('You\'re on the weekly planner only, not in a workout pact. Send *help planner* for how the planner works.');
       return reply(await this.help(topic, undefined, member, pact));
     }
-    const pactOnly = m.payload || parseCommand(text) || parseScore(text) || isPaidCommand(text) || isStatsCommand(text) || /^(cheer|kudos)\b/i.test(text);
+    const pactOnly = m.payload || parseCommand(text) || parseScore(text) || isPaidCommand(text) || isStatsCommand(text) || /^(cheers?|kudos)\b/i.test(text);
     if (isUsageCommand(text)) {
       log.info({ planner: member.id }, 'usage sent');
       return reply(await this.usage(pact, member));
     }
-    if (pactOnly) {
-      return reply('That\'s for the workout pact, and you\'re on the weekly planner only. Tell me what you did in your own words instead, like "did 3 puzzles". Send *help* to see what I can do.');
+    const PACT_ONLY = 'That\'s for the workout pact, and you\'re on the weekly planner only. Tell me what you did in your own words instead, like "did 3 puzzles". Send *help* to see what I can do.';
+    if (pactOnly) return reply(PACT_ONLY);
+    if (this.goals && (await this.goals.ownsDirectly(member, text))) {
+      const answer = await this.goals.handle(pact, member, text, m.messageId);
+      if (answer !== undefined) return reply(answer);
     }
-    if (this.goals) {
+
+    // No exact command: the router picks the feature. The pact's features get a note instead.
+    const today = localDate(this.now(), member.timeZone);
+    const r = await this.route(pact, member, text, (await this.quoted(m.replyTo))?.text ?? '', [], log, today, false);
+    if (r) {
+      if (r.route === 'checkin' || r.route === 'score' || r.route === 'cheer' || r.route === 'paid' || r.route === 'stats') return reply(PACT_ONLY);
+      if (r.route === 'usage') return reply(await this.usage(pact, member));
+      if (r.route === 'help') return reply(await this.help('main', undefined, member, pact));
+      if (r.route === 'goals' && this.goals) {
+        const answer = await this.goals.handle(pact, member, text, m.messageId, true);
+        if (answer !== undefined) return reply(answer);
+      }
+    } else if (this.goals) {
       const answer = await this.goals.handle(pact, member, text, m.messageId);
       if (answer !== undefined) return reply(answer);
     }
@@ -179,7 +286,6 @@ export class Conversation {
     const history = (contact?.chat ?? []).filter((t) => Date.parse(t.at) >= since).slice(-HISTORY_TURNS);
     const question = text.slice(0, 1000);
     const now = this.now();
-    const today = localDate(now, member.timeZone);
     const goalFacts = await this.goals.facts(pact, member);
     const facts = [
       `You are talking with ${member.name}. For them it is now ${weekday(today)} ${today}, ${localTime(now, member.timeZone)}. Their morning focus comes at ${member.morningCard}.`,
@@ -200,14 +306,30 @@ export class Conversation {
   }
 
   /**
-   * The date of the workout card or evening reminder they quoted (swiped to reply to), from the sent message's
-   * request id (`card:<pact>:<member>:<date>`, `reminder:…`). Undefined for anything else.
+   * What they quoted (swiped to reply to), from the sent message's request id (`card:<pact>:<member>:<date>`,
+   * `reminder:…`, `focus:…`): in words for the router, and the day when it's the workout card or reminder.
    */
-  private async quotedWorkout(replyTo: string | undefined): Promise<string | undefined> {
+  private async quoted(replyTo: string | undefined): Promise<{ text: string; workoutDate?: string } | undefined> {
     if (!replyTo) return undefined;
     const sent = await this.store.getMessage(replyTo).catch(() => undefined);
-    const m = /^(card|reminder):.+:(\d{4}-\d{2}-\d{2})$/.exec(sent?.requestId ?? '');
-    return m?.[2];
+    const id = sent?.requestId ?? '';
+    const workout = /^(card|reminder):.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
+    if (workout) {
+      const date = workout[2]!;
+      return { text: `${workout[1] === 'card' ? 'their workout card' : 'the evening workout reminder'} for ${weekday(date)} ${date}`, workoutDate: date };
+    }
+    const kind = id.split(':')[0]!;
+    const KINDS: Record<string, string> = {
+      focus: 'the morning focus for their goals',
+      goalcheckin: 'the evening check-in on their goals',
+      goalsummary: 'their weekly goals summary',
+      summary: 'the weekly pact summary',
+      partner: 'a partner\'s check-in news',
+      cheer: 'a cheer from a partner',
+      miss: 'a missed-day notice',
+      reply: 'an earlier reply from the app',
+    };
+    return { text: KINDS[kind] ?? 'an earlier message from the app' };
   }
 
   /** "usage": this member's AI use this month, from the stored tokens (src/usage), never from a model. */
@@ -344,15 +466,18 @@ export function isStatsCommand(text: string): boolean {
 }
 
 /**
- * "cheer", "cheer Hari", "cheer hari: you've got this", "kudos to Hari", "cheer you got this": who to cheer
+ * "cheer", "cheers to hari", "cheer hari: you've got this", "kudos to Hari", "cheer you got this": who to cheer
  * (a partner named first, else every partner) and an optional short message. Undefined if it isn't a cheer.
  * A name that matches nobody, with no message after it, gives an empty `to`, so the reply can list names.
  */
 export function parseCheer(text: string, partners: Member[]): { to: Member[]; message?: string } | undefined {
-  const m = /^\s*(?:(?:cheer|kudos)\b|👏+)(?:\s+(?:to|for)\b)?\s*[:,!-]?\s*(.*)$/is.exec(text.trim());
+  const m = /^\s*(?:(?:cheers?|kudos)\b|👏+)(?:\s+(?:to|for)\b)?\s*[:,!-]?\s*(.*)$/is.exec(text.trim());
   if (!m) return undefined;
   const rest = m[1]!.trim();
-  if (!rest) return { to: partners };
+  // "cheers" is as often "thanks" ("cheers for the plan") as a cheer: it's one here only with a partner's name
+  // ("cheers to hari"); anything else goes to the router, which sees the conversation.
+  const thanks = /^\s*cheers\b/i.test(text);
+  if (!rest) return thanks ? undefined : { to: partners };
   const [first, ...more] = rest.split(/\s+/);
   const name = first!.replace(/[:,!.]+$/, '').toLowerCase();
   const named = partners.find((p) => p.name.toLowerCase() === name || p.name.toLowerCase().split(/\s+/)[0] === name);
@@ -361,6 +486,7 @@ export function parseCheer(text: string, partners: Member[]): { to: Member[]; me
     const message = clip(more.join(' '));
     return { to: [named], ...(message ? { message } : {}) };
   }
+  if (thanks) return undefined;
   // One word that isn't a partner's name: probably a mistyped name.
   if (!more.length) return { to: [] };
   return { to: partners, message: clip(rest) };

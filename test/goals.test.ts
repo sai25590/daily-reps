@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderRecord } from '../src/api/record-page';
 import type { Coach } from '../src/chat/coach';
+import type { Route, Router } from '../src/chat/router';
 import { Conversation } from '../src/chat/conversation';
 import { plannerHelp } from '../src/chat/help';
 import { pactRecords } from '../src/checkin/record';
@@ -59,7 +60,7 @@ function fakePlanner(plans: PlanResult[] = [], intakes: IntakeResult[] = []) {
   };
 }
 
-async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boolean; messaging?: GoalMessaging } = {}) {
+async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boolean; messaging?: GoalMessaging; router?: Router } = {}) {
   const store = new MemoryStore(() => at);
   await store.createPact(pact());
   if (opts.inWindow ?? true) for (const phone of [SAI, RAVI]) await store.recordInbound(phone, new Date(at.getTime() - 3600_000).toISOString());
@@ -72,7 +73,7 @@ async function setup(at: Date, planner = fakePlanner(), opts: { inWindow?: boole
   const notifier = new Notifier(store, enqueue, TEMPLATES, () => at);
   const coach = { configured: true, answer: vi.fn<Coach['answer']>(async () => 'coach says hi') };
   const goals = new GoalService(store, planner, notifier, silentLogger, () => at, opts.messaging);
-  const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals);
+  const conversation = new Conversation(store, new CheckInService(store, () => at), coach, notifier, enqueue, silentLogger, () => at, undefined, goals, undefined, undefined, opts.router);
   const say = async (text: string, id: string, from = SAI) => {
     await conversation.handle({ messageId: id, from, type: 'text', text });
     return sent.find((s) => s.requestId === `reply:${id}`)?.text;
@@ -300,6 +301,79 @@ describe('logging goals by text', () => {
     expect(text).toContain('✅ Finish the project: done');
     expect(text).toContain('▫️ Chess puzzles: 0/10 puzzles');
     expect(text).toContain('- Interview study: 1 h (evening)');
+  });
+});
+
+describe('routing a message the exact commands miss', () => {
+  const routed = (...routes: (Route | Error)[]) => {
+    const route = vi.fn<Router['route']>(async () => {
+      const r = routes.shift()!;
+      if (r instanceof Error) throw r;
+      return r;
+    });
+    return { configured: true, route };
+  };
+
+  it('cheers a partner the AI names, without the goals or the coach', async () => {
+    const router = routed({ route: 'cheer', sure: true, cheer: { to: ['ravi', 'nobody'], message: 'great job' } });
+    const planner = fakePlanner();
+    const { say, store, coach, sent } = await setup(pst('2026-12-16', '11:07'), planner, { router });
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('Way to go Ravi, great job', 'r1')).toBe('👏 Sent your cheer to Ravi.');
+    expect(sent.find((s) => s.requestId === 'cheer:r1:ravi')?.text).toContain('Sai cheered you on 👏: "great job"');
+    expect(planner.intake).not.toHaveBeenCalled();
+    expect(coach.answer).not.toHaveBeenCalled();
+    const input = router.route.mock.calls[0]![0];
+    expect(input.partners).toEqual([{ id: 'ravi', name: 'Ravi' }]);
+    expect(input.goals).toContain('Chess puzzles');
+    expect(input.goals).not.toContain('Workout');
+    expect(input.today).toContain('Wednesday');
+  });
+
+  it('checks in when it\'s sure, and tells the partners', async () => {
+    const { say, store, sent } = await setup(pst('2026-12-16', '19:00'), fakePlanner(), { router: routed({ route: 'checkin', sure: true, checkin: { action: 'done', day: 'today' } }) });
+    expect(await say('finished my workout 💪', 'r2')).toContain('Wednesday');
+    expect((await store.listCheckIns('crew', WEEK)).find((c) => c.memberId === 'sai' && c.date === '2026-12-16')?.status).toBe('done');
+    expect(sent.some((s) => s.requestId === 'partner:r2:ravi')).toBe(true);
+  });
+
+  it('asks the coach when a check-in isn\'t sure, and never sends a quoted card to the goals', async () => {
+    const router = routed({ route: 'checkin', sure: false, checkin: { action: 'excuse', day: 'today' } }, { route: 'goals', sure: true });
+    const planner = fakePlanner();
+    const { say, store, coach, conversation } = await setup(pst('2026-12-16', '23:49'), planner, { router });
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('i couldn\'t do today', 'r3')).toBe('coach says hi');
+    expect(await store.listCheckIns('crew', WEEK)).toEqual([]);
+
+    await store.recordSent({ wamid: 'wamid.card', to: SAI, requestId: 'card:crew:sai:2026-12-16', template: 'workout_card_v2' });
+    await conversation.handle({ messageId: 'r4', from: SAI, type: 'text', text: 'not today', replyTo: 'wamid.card' });
+    expect(router.route.mock.calls[1]![0].quoted).toBe('their workout card for Wednesday 2026-12-16');
+    expect(coach.answer.mock.calls[1]![0].question).toBe('(Replying to my workout card for Wednesday 2026-12-16) not today');
+    expect(planner.intake).not.toHaveBeenCalled();
+  });
+
+  it('sends goals talk to the goals, even before a week has goals', async () => {
+    const planner = fakePlanner([], [{ handled: true, logs: [], change: { goals: [{ id: 'dentist', title: 'Dentist', kind: 'task', target: 1 }], add: [{ date: '2026-12-17', goalId: 'dentist' }], remove: [] }, reply: 'Added the dentist.' }]);
+    const { say } = await setup(pst('2026-12-16', '09:00'), planner, { router: routed({ route: 'goals', sure: true }) });
+    expect(await say('dentist on thursday', 'r5')).toContain('Added the dentist.');
+    expect(planner.intake).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the goals, then the coach, when the router fails', async () => {
+    const planner = fakePlanner([], [{ handled: false, logs: [], reply: '' }]);
+    const { say, store, coach } = await setup(pst('2026-12-16', '09:00'), planner, { router: routed(new Error('timeout')) });
+    await store.saveGoalWeek(goalWeek());
+    expect(await say('how is Ravi doing?', 'r6')).toBe('coach says hi');
+    expect(planner.intake).toHaveBeenCalledTimes(1);
+    expect(coach.answer).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps "plan my week" and "goals" away from the router', async () => {
+    const router = routed();
+    const { say } = await setup(pst('2026-12-16', '09:00'), fakePlanner(), { router });
+    await say('goals', 'r7');
+    await say('plan my week', 'r8');
+    expect(router.route).not.toHaveBeenCalled();
   });
 });
 

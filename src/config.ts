@@ -27,6 +27,9 @@ const schema = z
     AZURE_OPENAI_ENDPOINT: z.string().trim().optional(),
     // Deployment that writes the weekly plan.
     PLANNER_MODEL: z.string().trim().default('gpt-5.5'),
+    // Deployment that reads each free-text chat message and picks the feature it's for (src/chat/router.ts).
+    // Empty = PLANNER_MODEL. Point it at a cheaper deployment to make routing cheaper.
+    ROUTER_MODEL: z.string().trim().optional(),
 
     // The morning card template, as named and approved in WhatsApp Manager (README 1.1).
     MORNING_CARD_TEMPLATE: z.string().trim().min(1).default('workout_card_v2'),

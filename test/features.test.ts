@@ -168,6 +168,10 @@ describe('cheers', () => {
     expect(parseCheer('👏 great week everyone', partners)).toEqual({ to: partners, message: 'great week everyone' });
     expect(parseCheer('cheer Hari', partners)).toEqual({ to: [] });
     expect(parseCheer('cheers for the plan', partners)).toBeUndefined();
+    expect(parseCheer('Cheers to ravi', partners)).toEqual({ to: partners });
+    expect(parseCheer('cheers ravi, great job', partners)).toEqual({ to: partners, message: 'great job' });
+    expect(parseCheer('cheers', partners)).toBeUndefined(); // "thanks": the router decides
+    expect(parseCheer('cheers mate', partners)).toBeUndefined();
     expect(parseCheer('how do I cheer', partners)).toBeUndefined();
   });
 
