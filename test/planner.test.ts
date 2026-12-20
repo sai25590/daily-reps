@@ -183,11 +183,11 @@ describe('help', () => {
 
   it('shows a pact member both products, and a planner person only the planner', () => {
     const p = crew();
-    const both = mainHelp(p.members[0]!, { today: 'Wednesday, a light day: not done yet', goals: 'This week: 1 of 2 goals hit' }, p);
+    const both = mainHelp(p.members[0]!, { today: 'Wednesday, a light day: not done yet', goals: 'This week: 1 of 2 goals finished' }, p);
     expect(both).toContain('*Your workout pact* (Crew)');
     expect(both).toContain('*Your weekly planner*');
     expect(both).toContain('Today: Wednesday, a light day');
-    expect(both).toContain('This week: 1 of 2 goals hit');
+    expect(both).toContain('This week: 1 of 2 goals finished');
     const only = mainHelp(plannerPact([maya()]).members[0]!, { goals: 'No goals for this week yet' });
     expect(only).toContain('*Your weekly planner*');
     expect(only).not.toContain('workout pact');
@@ -212,7 +212,7 @@ describe('a planner person in the chat', () => {
 
     await say(MAYA, 'hi', 'h1');
     expect(reply('h1')).toContain('this is your *weekly planner*');
-    expect(reply('h1')).toContain('This week: 0 of 2 goals hit');
+    expect(reply('h1')).toContain('This week: 0 of 2 goals finished');
     await say(MAYA, 'help pact', 'h2');
     expect(reply('h2')).toContain('weekly planner only');
 

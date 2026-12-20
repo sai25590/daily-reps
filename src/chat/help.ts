@@ -27,7 +27,7 @@ export function helpTopic(text: string): HelpTopic | undefined {
 export interface HelpState {
   /** "Thursday, a workout day: not done yet". Pact members only. */
   today?: string;
-  /** "This week: 2 of 5 goals hit" or "No goals for this week yet". */
+  /** "This week: 2 of 5 goals finished" or "No goals for this week yet". */
   goals: string;
 }
 
