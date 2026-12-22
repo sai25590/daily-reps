@@ -6,7 +6,7 @@ import { Conversation } from '../src/chat/conversation';
 import { plannerHelp } from '../src/chat/help';
 import { pactRecords } from '../src/checkin/record';
 import { CheckInService } from '../src/checkin/service';
-import { goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
+import { carryOver, goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
 import { GptGoalPlanner, type GoalPlanner, type IntakeResult, type PlanResult } from '../src/goals/planner';
 import { focusText, GoalService, isGoalsCommand, isPlanCommand, type GoalMessaging } from '../src/goals/service';
 import { Notifier } from '../src/notify/notifier';
@@ -418,6 +418,66 @@ describe('the morning focus', () => {
     expect(text).toContain('This week: Chess puzzles 0/10 puzzles');
     expect(text).toContain('Tonight, tell me: good sleep, keep calm.');
     expect(focusText(w, '2026-12-19', [])).toContain('Nothing planned today');
+  });
+});
+
+describe('a new week', () => {
+  const NEXT = '2026-12-21';
+  // Last week: the project (a to-do) done, the passports (a to-do, planned Tuesday, due Wednesday) not.
+  const lastWeek = () =>
+    goalWeek({
+      goals: [...GOALS, { id: 'passports', title: 'Scan passports', kind: 'task', target: 1, due: '2026-12-16' }],
+      days: { ...goalWeek().days, '2026-12-15': [{ goalId: 'passports' }], '2026-12-17': [{ goalId: 'project' }] },
+      log: [log('project', '2026-12-17', 1), log('chess-puzzles', '2026-12-14', 4)],
+    });
+
+  it('carries last week over: habits and targets, the to-dos not done, the plan a week on', () => {
+    const last = lastWeek();
+    const progress = last.goals.map((g) => progressOf(g, last.log));
+    const { goals, days } = carryOver(progress, last.days, NEXT, NEXT);
+    expect(goals.map((g) => g.id)).toEqual(['chess-puzzles', 'study', 'parents', 'sleep', 'calm', 'workout', 'passports']);
+    expect(goals.find((g) => g.id === 'chess-puzzles')).toEqual(GOALS[0]); // same target
+    expect(goals.find((g) => g.id === 'passports')!.due).toBeUndefined(); // last week's due date has passed
+    expect(days).toEqual({
+      '2026-12-21': [{ goalId: 'chess-puzzles', amount: 2 }, { goalId: 'parents' }],
+      '2026-12-22': [{ goalId: 'passports' }],
+      '2026-12-23': [{ goalId: 'study', amount: 60, note: 'evening' }, { goalId: 'chess-puzzles', amount: 2 }],
+    });
+    // Starting mid-week: days gone by aren't planned, and an open to-do from them comes to today.
+    expect(carryOver(progress, last.days, NEXT, '2026-12-23').days).toEqual({
+      '2026-12-23': [{ goalId: 'passports' }, { goalId: 'study', amount: 60, note: 'evening' }, { goalId: 'chess-puzzles', amount: 2 }],
+    });
+  });
+
+  it('fills the new week on first use, says so once, and never refills a week cleared on purpose', async () => {
+    const { say, store } = await setup(pst(NEXT, '14:14'));
+    await store.saveGoalWeek(lastWeek());
+    const first = (await say('goals', 'm1'))!;
+    expect(first.split('\n')[0]).toBe(
+      "↪️ New week: I carried over your 6 habits and targets, plus the 1 to-do you didn't finish from last week. Change anything, or send *plan my week* to plan it fresh with me.",
+    );
+    expect(first).toContain('▫️ Scan passports: to do');
+    expect(first).not.toContain('Finish the project');
+    const week = (await store.getGoalWeek(goalWeekId('crew', 'sai', NEXT)))!;
+    expect(week.carriedFrom).toBe(WEEK);
+    expect(week.log).toEqual([]);
+    expect(await say('goals', 'm2')).not.toContain('↪️');
+
+    // Everything removed (the page keeps carriedFrom): the week stays empty.
+    await store.saveGoalWeek({ ...week, goals: [], days: {} }, week.version);
+    expect(await say('goals', 'm3')).toContain('You have no goals for this week yet.');
+  });
+
+  it('starts empty without goals last week, and tells them in the first morning focus', async () => {
+    const empty = await setup(pst(NEXT, '14:00'));
+    expect(await empty.say('goals', 'm1')).toContain('You have no goals for this week yet.');
+    expect(await empty.store.getGoalWeek(goalWeekId('crew', 'sai', NEXT))).toBeUndefined();
+
+    const { store, goals, sent } = await setup(pst(NEXT, '07:00'));
+    await store.saveGoalWeek(lastWeek());
+    expect(await goals.sendFocus()).toEqual({ queued: 1, outsideWindow: 0 });
+    expect(sent[0]!.text!.startsWith('↪️ New week: I carried over')).toBe(true);
+    expect(sent[0]!.text).toContain('- Chess puzzles: 2');
   });
 });
 

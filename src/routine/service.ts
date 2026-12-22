@@ -188,7 +188,7 @@ export class RoutineService {
       ...(goalLine ? [`*Your goals*\n▸ ${goalLine}`] : []),
       `*Next week*\n${days.length ? list(days) : nextWeek}`,
       ...(token ? [`📈 Your track record: ${this.record!.base}/me/${token}`] : []),
-      this.goals ? 'Ask me anything about it, or send *plan my week* to set next week\'s goals.' : 'Ask me anything about it.',
+      this.goals ? 'Ask me anything about it, or send *plan my week* to change next week\'s goals (they carry over otherwise).' : 'Ask me anything about it.',
     ].join('\n\n');
 
     await this.notifier.send(
