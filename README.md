@@ -383,6 +383,12 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 
 <a id="weekly-goals"></a>**Weekly goals.** Beyond the workout, each member can keep private goals for the week in the same chat: habits, to-dos and time to put in. [docs/goals.html](docs/goals.html) shows all of this animated, step by step. For example: 10 chess puzzles, a chess lesson with my son, 3 hours of interview study, swimming and tennis classes, finish the office project, good sleep, the workout every day, call my parents every other day, stay calm.
 - **Planning.** The member sends `plan my week` (or `plan`, `set goals`). From Monday to Saturday that plans the rest of this week; on Sunday it plans next week. They list their goals in their own words, or send `same` for last week's. The AI asks a few questions if it needs them, such as which days the classes are or when the project is due. Then it replies with the week laid out day by day. `ok` saves it; anything else changes the proposal; `cancel` stops. Check-ins like `done` still work in the middle of planning. Sending `plan my week` mid-week re-plans only the days still ahead.
+- **A new week carries over.** Without planning, a new week doesn't start empty. The first time anything reads the new week (the Monday morning focus, a message, `goals`, the goals page), the app copies last week into it:
+  - **Habits and targets** (count, time, days, daily, feel, workout) come back with the same target, whether or not they were hit.
+  - **To-dos not done** come back; finished ones stay in last week. A to-do keeps its due date only if that date is in the new week or later.
+  - **The day plan** moves on by 7 days, from today on. An open to-do lands on the same weekday, or on today if that day has passed.
+
+  The member is told once, at the top of that message ("↪️ New week: I carried over your 6 habits and targets, plus the 3 to-dos you didn't finish…"), with a link to change them. `plan my week` still re-plans the week with the AI. A week that already has goals (planned on Sunday, say) is left alone. A week whose carried goals were all removed stays empty: the week remembers it was carried (`carriedFrom`). Nothing carries over after a week with no goals.
 - **Kinds of goal:**
   - **count:** "10 puzzles"
   - **time:** "3 hours"
@@ -605,6 +611,7 @@ The app (`ca-api-*`; the name is from before it did everything) logs a message's
 | `routine failed for a member; the next tick retries` | app | Closing days, a reminder or a summary failed for one member; `err` says why |
 | `score` / `cheer` / `record link sent` | app | A member sent a challenge score, a cheer, or `stats` (2.4) |
 | `goal planning started` / `goal planner asked` / `goal plan proposed` / `goal week set` | app | A member is planning their weekly goals in the chat (2.4, Weekly goals) |
+| `goals carried over` | app | A new week was filled from last week (2.4, Weekly goals): `goals` carried, how many of them are `tasks`, and how many were `left` behind (to-dos done) |
 | `goals updated` / `goal focus queued` / `goal check-in queued` | app | A member logged or changed goals by text; a morning focus or evening check-in was queued (`how`: `text` or `template`). The `tick` line's `result.goals` and `result.goalsCheckIn` count them, and `outsideWindow` counts members skipped for being outside the 24-hour window without the goal templates. `goal intake failed` / `goal planner failed` (error): the model call failed and the member was asked to resend |
 | `goal week saved from the page` | app | A member saved their week on the goals page |
 | `goal summary queued` | app | A planner-only person's Sunday summary went in the outbox. The `tick` line's `result.goalsSummary` counts them (and `outsideWindow`) |

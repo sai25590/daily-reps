@@ -58,6 +58,11 @@ export interface GoalWeek {
   /** Date (YYYY-MM-DD) → what's planned that day. */
   days: Record<string, PlanItem[]>;
   log: GoalLog[];
+  /**
+   * The Monday of the week these goals were carried over from (carryOver), set once when a week starts from the
+   * last one. Kept on every save, so a week whose carried goals were all removed isn't filled again.
+   */
+  carriedFrom?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -122,6 +127,33 @@ export function tidyDays(days: Record<string, PlanItem[]>, goals: Goal[], weekSt
     if (items.length) out[date] = items;
   }
   return out;
+}
+
+/**
+ * A new week from last week's goals: every habit and target (count, time, days, daily, feel, workout) with the
+ * same target, and the to-dos not done; done to-dos stay behind. Last week's day plan moves 7 days on, from today:
+ * a habit's planned items on the same weekdays, an open to-do on its weekday (today if that's passed). A to-do's
+ * due date is kept only when it's in the new week or later.
+ */
+export function carryOver(progress: GoalProgress[], lastDays: Record<string, PlanItem[]>, weekStart: string, today: string) {
+  const goals = progress.filter((p) => p.goal.kind !== 'task' || !p.hit).map(({ goal: { due, ...g } }) => ({ ...g, ...(due && due >= weekStart ? { due } : {}) }));
+  const kinds = new Map(goals.map((g) => [g.id, g.kind] as const));
+  const days: Record<string, PlanItem[]> = {};
+  const placed = new Set<string>();
+  for (const [date, items] of Object.entries(lastDays).sort(([a], [b]) => a.localeCompare(b))) {
+    for (const item of items) {
+      const kind = kinds.get(item.goalId);
+      if (!kind) continue;
+      let to = addDays(date, 7);
+      if (kind === 'task') {
+        if (placed.has(item.goalId)) continue;
+        placed.add(item.goalId);
+        if (to < today) to = today;
+      } else if (to < today) continue;
+      (days[to] ??= []).push(item);
+    }
+  }
+  return { goals, days: tidyDays(days, goals, weekStart) };
 }
 
 export interface GoalProgress {

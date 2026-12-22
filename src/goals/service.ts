@@ -16,6 +16,7 @@ import {
   hours,
   itemText,
   MAX_GOALS,
+  carryOver,
   progressOf,
   tidyDays,
   tidyGoals,
@@ -98,10 +99,13 @@ export class GoalService {
     if (!this.planner.configured) return undefined;
 
     const today = this.today(member);
-    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    const { week, carried } = await this.thisWeek(pact, member, today);
     // Without goals, only an add starts a week; unless the router already decided it's about goals.
     if (!week?.goals.length && !routed && !ADD_RE.test(clean(text))) return undefined;
-    return this.intake(pact, member, week, text, messageId, contact?.chat ?? []);
+    const reply = await this.intake(pact, member, week, text, messageId, contact?.chat ?? []);
+    if (!reply || !carried) return reply;
+    // The reply ends with the goals link after a change; otherwise the note brings it.
+    return reply.includes('/g/') ? `${carried}\n\n${reply}` : `${carried}\n\n${reply}${this.linkLine(pact, member, 'See or change them')}`;
   }
 
   /**
@@ -116,8 +120,38 @@ export class GoalService {
 
   /** This week's goal titles, for the router to tell a goal from a cheer or a workout. */
   async titles(pact: Pact, member: Member): Promise<string[]> {
-    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(this.today(member))));
+    // Read only: handle() carries last week over and says so. Until then, last week's goals are what's coming.
+    const weekStart = mondayOf(this.today(member));
+    let week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, weekStart));
+    if (!week?.goals.length && !week?.carriedFrom) week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, addDays(weekStart, -7)));
     return (week?.goals ?? []).filter((g) => g.kind !== 'workout').map((g) => g.title);
+  }
+
+  /**
+   * This week's goals. When this week has none yet and never had (no carriedFrom), last week's are carried over
+   * first (carryOver: habits and targets, plus the to-dos not done). `carried` is the note telling them so, set
+   * only on the call that carried them. Without goals last week, a new week stays empty.
+   */
+  private async thisWeek(pact: Pact, member: Member, today = this.today(member)): Promise<{ week: StoredGoalWeek | undefined; carried?: string }> {
+    const weekStart = mondayOf(today);
+    const id = goalWeekId(pact.id, member.id, weekStart);
+    const week = await this.store.getGoalWeek(id);
+    if (week?.goals.length || week?.carriedFrom) return { week };
+    const lastStart = addDays(weekStart, -7);
+    const last = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, lastStart));
+    if (!last?.goals.length) return { week };
+    const { goals, days } = carryOver(await this.progress(pact, member, last), last.days, weekStart, today);
+    if (!goals.length) return { week };
+    let carried = false;
+    await this.update(pact, member, weekStart, (w) => {
+      carried = !w.goals.length && !w.carriedFrom;
+      return carried ? { ...w, goals, days, carriedFrom: lastStart } : w;
+    });
+    const saved = await this.store.getGoalWeek(id);
+    if (!carried) return { week: saved };
+    const tasks = goals.filter((g) => g.kind === 'task').length;
+    this.logger.info({ pact: pact.id, member: member.id, weekStart, from: lastStart, goals: goals.length, tasks, left: last.goals.length - goals.length }, 'goals carried over');
+    return { week: saved, carried: carriedText(goals.length - tasks, tasks) };
   }
 
   // ---- planning --------------------------------------------------------------------------------------------
@@ -275,7 +309,7 @@ export class GoalService {
       const cur = await this.store.getGoalWeek(id);
       const at = this.now().toISOString();
       const base: GoalWeek = cur
-        ? { id, pactId: cur.pactId, memberId: cur.memberId, weekStart: cur.weekStart, goals: cur.goals, days: cur.days, log: cur.log, createdAt: cur.createdAt, updatedAt: cur.updatedAt }
+        ? { id, pactId: cur.pactId, memberId: cur.memberId, weekStart: cur.weekStart, goals: cur.goals, days: cur.days, log: cur.log, ...(cur.carriedFrom ? { carriedFrom: cur.carriedFrom } : {}), createdAt: cur.createdAt, updatedAt: cur.updatedAt }
         : { id, pactId: pact.id, memberId: member.id, weekStart, goals: [], days: {}, log: [], createdAt: at, updatedAt: at };
       const next = { ...fn(base), updatedAt: at };
       if ((await this.store.saveGoalWeek(next, cur?.version)) === 'ok') return next;
@@ -300,13 +334,13 @@ export class GoalService {
   /** "goals": where they stand this week, and today's plan. */
   async status(pact: Pact, member: Member): Promise<string> {
     const today = this.today(member);
-    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    const { week, carried } = await this.thisWeek(pact, member, today);
     if (!week?.goals.length) return `You have no goals for this week yet. Send "plan my week" to set them with me.${this.linkLine(pact, member, 'Or set them yourself')}`;
     const progress = await this.progress(pact, member, week);
     const lines = ['🎯 *Your goals this week*', ...progress.map((p) => `${p.hit ? '✅' : '▫️'} ${p.goal.title}: ${p.label}`)];
     const todays = todayItems(week, today);
     if (todays.length) lines.push('', '*Today*', ...todays.map((t) => `- ${t}`));
-    return lines.join('\n') + this.linkLine(pact, member);
+    return (carried ? `${carried}\n\n` : '') + lines.join('\n') + this.linkLine(pact, member);
   }
 
   /** For the track-record page: this week's progress and how earlier weeks went. Undefined when they've never set goals. */
@@ -332,7 +366,7 @@ export class GoalService {
   /** The member's goals as lines for the coach's facts; empty when there are none. */
   async facts(pact: Pact, member: Member): Promise<string[]> {
     const today = this.today(member);
-    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+    const { week } = await this.thisWeek(pact, member, today);
     if (!week?.goals.length) return [];
     const progress = await this.progress(pact, member, week);
     return [
@@ -362,7 +396,7 @@ export class GoalService {
     const thisWeek = mondayOf(today);
     const nextWeek = addDays(thisWeek, 7);
     const ws = weekStart ? mondayOf(weekStart) : thisWeek;
-    const week = ws > nextWeek ? undefined : await this.store.getGoalWeek(goalWeekId(pact.id, member.id, ws));
+    const week = ws > nextWeek ? undefined : ws === thisWeek ? (await this.thisWeek(pact, member, today)).week : await this.store.getGoalWeek(goalWeekId(pact.id, member.id, ws));
     const progress = await this.progress(pact, member, week);
     const stored = await this.store.listGoalWeeks(pact.id, member.id, 13);
     const weeks = await this.tally(pact, member, stored.filter((w) => w.goals.length && w.weekStart < thisWeek));
@@ -427,6 +461,7 @@ export class GoalService {
       }));
     const next: GoalWeek = {
       id, pactId: pact.id, memberId: member.id, weekStart, goals, days, log,
+      ...(cur?.carriedFrom ? { carriedFrom: cur.carriedFrom } : {}),
       createdAt: cur?.createdAt ?? at, updatedAt: at,
     };
     if ((await this.store.saveGoalWeek(next, cur?.version)) !== 'ok') return { status: 'conflict' };
@@ -453,12 +488,12 @@ export class GoalService {
           if (time < member.morningCard || time >= FOCUS_UNTIL) continue;
           const id = `focus:${pact.id}:${member.id}:${today}`;
           if (await this.store.getWork('outbox', id)) continue;
-          const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+          const { week, carried } = await this.thisWeek(pact, member, today);
           if (!week?.goals.length) continue;
           const progress = await this.progress(pact, member, week);
           const tracked = progress.filter((p) => !p.hit && p.goal.kind !== 'feel' && p.goal.kind !== 'workout');
           // Template `goals_focus` (README 1.2): {{1}} the name, {{2}} today's items, {{3}} what's open this week; button: the goals page.
-          const how = await this.deliver(id, pact, member, today, focusText(week, today, progress), this.messaging.templates?.focus, [
+          const how = await this.deliver(id, pact, member, today, carried ? `${carried}\n\n${focusText(week, today, progress)}${this.linkLine(pact, member, 'See or change them')}` : focusText(week, today, progress), this.messaging.templates?.focus, [
             param(member.name, 40, 'there'),
             param(todayItems(week, today).join('  ▸ '), 300, 'nothing planned, a good day to catch up'),
             param(tracked.map((p) => `${p.goal.title} ${p.label}`).join('  ▸ '), 300, 'every goal is on track'),
@@ -493,7 +528,7 @@ export class GoalService {
           if (time < CHECKIN_TIME || time >= CHECKIN_UNTIL) continue;
           const id = `goalcheckin:${pact.id}:${member.id}:${today}`;
           if (await this.store.getWork('outbox', id)) continue;
-          const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(today)));
+          const { week } = await this.thisWeek(pact, member, today);
           if (!week?.goals.length) continue;
           const open = openToday(week, today);
           if (!open.length) continue;
@@ -534,7 +569,7 @@ export class GoalService {
         if (await this.store.getWork('outbox', id)) continue;
         const line = await this.summaryLine(pact!, member, weekStart);
         const text = line
-          ? `📊 *Your week*\n\n🎯 Goals: ${line}\n\nSend *plan my week* to set next week's goals.`
+          ? `📊 *Your week*\n\n🎯 Goals: ${line}\n\nYour goals carry over to next week, with the to-dos still open. Send *plan my week* to change them.`
           : '📊 *Your week*\n\nNo goals this week. Send *plan my week* to set next week\'s: habits, to-dos, time to put in.';
         // Template `goals_summary` (README 1.2): {{1}} the name, {{2}} how the week went; button: the goals page.
         const how = await this.deliver(id, pact!, member, today, text, this.messaging.templates?.summary, [
@@ -556,7 +591,7 @@ export class GoalService {
 
   /** For help: "This week: 2 of 5 goals finished", or that there are none yet. */
   async weekLine(pact: Pact, member: Member): Promise<string> {
-    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, mondayOf(this.today(member))));
+    const { week } = await this.thisWeek(pact, member);
     if (!week?.goals.length) return 'No goals for this week yet';
     const p = await this.progress(pact, member, week);
     return `This week: ${p.filter((x) => x.hit).length} of ${p.length} goals finished`;
@@ -781,6 +816,15 @@ export function statusText(week: GoalWeek, today: string, progress: GoalProgress
 }
 
 /** The reply when adds didn't make it onto the plan, in place of the model's own (which said they did). */
+/** The note when last week's goals were carried into a new week. */
+export function carriedText(habits: number, tasks: number): string {
+  const what = [
+    habits ? `your ${habits} habit${habits === 1 ? '' : 's'} and target${habits === 1 ? '' : 's'}` : '',
+    tasks ? `the ${tasks} to-do${tasks === 1 ? '' : 's'} you didn't finish` : '',
+  ].filter(Boolean).join(', plus ');
+  return `↪️ New week: I carried over ${what} from last week. Change anything, or send *plan my week* to plan it fresh with me.`;
+}
+
 export function missedText(missed: { goalId: string; date: string }[], saved: GoalWeek): string {
   const titles = [...new Set(missed.map((a) => saved.goals.find((g) => g.id === a.goalId)?.title ?? a.goalId.replace(/-/g, ' ')))];
   const why = saved.goals.length >= MAX_GOALS
