@@ -306,4 +306,12 @@ describe('timed messages for planner people', () => {
     expect(t.name).toBe('goals_summary');
     expect(JSON.stringify(t)).toContain('tok-planner-maya-2026-12-20');
   });
+
+  it('stay text-only when only the focus and check-in templates are approved', async () => {
+    const link: GoalMessaging['link'] = { token: (p, m, today) => `tok-${p.id}-${m.id}-${today}`, base: 'https://reps.example' };
+    const some = await setup(pst('2026-12-20', '18:30'), { inWindow: false, messaging: { link, templates: { focus: 'goals_focus', checkIn: 'goals_checkin' } } });
+    await some.store.saveGoalWeek(mayaWeek());
+    expect(await some.goals.sendSummary()).toEqual({ queued: 0, outsideWindow: 1 });
+    expect(some.sent).toHaveLength(0);
+  });
 });

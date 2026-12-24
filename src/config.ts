@@ -49,12 +49,15 @@ const schema = z
       .default('true')
       .transform((v) => v === 'true'),
     // Weekly goals' morning focus, evening check-in and (planner-only people) Sunday summary as templates (README 1.2),
-    // so they reach people who haven't written in the last 24 hours. false (default) until all three are approved in WhatsApp Manager: then they go out
-    // as text, and only inside the 24-hour window.
+    // so they reach people who haven't written in the last 24 hours. Which ones are approved in WhatsApp Manager:
+    // false (default, none), true (all three) or a comma list of focus, checkin, summary. One not listed goes out as text,
+    // and only inside the 24-hour window.
     GOALS_TEMPLATES: z
-      .enum(['true', 'false'])
+      .string()
+      .trim()
+      .toLowerCase()
       .default('false')
-      .transform((v) => v === 'true'),
+      .transform((v, ctx) => parseGoalTemplates(v, ctx)),
     GOALS_FOCUS_TEMPLATE: z.string().trim().min(1).default('goals_focus'),
     GOALS_CHECKIN_TEMPLATE: z.string().trim().min(1).default('goals_checkin'),
     GOALS_SUMMARY_TEMPLATE: z.string().trim().min(1).default('goals_summary'),
@@ -74,6 +77,27 @@ const schema = z
       ctx.addIssue({ code: 'custom', path: ['COSMOS_ENDPOINT'], message: 'required when STORE_DRIVER=cosmos' });
     }
   });
+
+
+const GOAL_TEMPLATE_KINDS = ['focus', 'checkin', 'summary'] as const;
+export type GoalTemplateKind = (typeof GOAL_TEMPLATE_KINDS)[number];
+
+/** GOALS_TEMPLATES: "false", "true" or a comma list such as "focus,checkin". */
+export function parseGoalTemplates(value: string, ctx?: z.RefinementCtx): GoalTemplateKind[] {
+  if (value === '' || value === 'false') return [];
+  if (value === 'true') return [...GOAL_TEMPLATE_KINDS];
+  const kinds = value.split(',').map((w) => w.trim()).filter(Boolean);
+  const bad = kinds.filter((w) => !(GOAL_TEMPLATE_KINDS as readonly string[]).includes(w));
+  if (bad.length) {
+    const message = `GOALS_TEMPLATES: unknown ${bad.join(', ')} (use false, true, or a comma list of ${GOAL_TEMPLATE_KINDS.join(', ')})`;
+    if (ctx) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+      return z.NEVER;
+    }
+    throw new Error(message);
+  }
+  return [...new Set(kinds)] as GoalTemplateKind[];
+}
 
 export type Config = z.infer<typeof schema>;
 

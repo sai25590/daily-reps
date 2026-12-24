@@ -302,6 +302,8 @@ var appEnv = [
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
   { name: 'AZURE_OPENAI_ENDPOINT', value: openai.properties.endpoint }
   { name: 'PLANNER_MODEL', value: plannerModel.name }
+  // The goal templates approved in WhatsApp Manager (README 1.2); add summary once goals_summary is Active
+  { name: 'GOALS_TEMPLATES', value: 'focus,checkin' }
 ]
 
 // The one app: webhooks, /api/notifications, /internal/tick and all processing. Still named "api" so its

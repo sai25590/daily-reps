@@ -19,6 +19,14 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...base, STORE_DRIVER: 'cosmos' })).toThrow(/COSMOS_ENDPOINT/);
   });
 
+  it('reads GOALS_TEMPLATES as none, all, or a list of the approved ones', () => {
+    expect(loadConfig(base).GOALS_TEMPLATES).toEqual([]);
+    expect(loadConfig({ ...base, GOALS_TEMPLATES: 'false' }).GOALS_TEMPLATES).toEqual([]);
+    expect(loadConfig({ ...base, GOALS_TEMPLATES: 'true' }).GOALS_TEMPLATES).toEqual(['focus', 'checkin', 'summary']);
+    expect(loadConfig({ ...base, GOALS_TEMPLATES: ' Focus, checkin ' }).GOALS_TEMPLATES).toEqual(['focus', 'checkin']);
+    expect(() => loadConfig({ ...base, GOALS_TEMPLATES: 'focus,sumary' })).toThrow(/sumary/);
+  });
+
   it('ignores settings left over from the Service Bus version', () => {
     expect(() => loadConfig({ ...base, ROLE: 'worker', QUEUE_DRIVER: 'servicebus' })).not.toThrow();
   });

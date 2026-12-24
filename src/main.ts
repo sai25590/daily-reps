@@ -89,8 +89,14 @@ async function main() {
     logger,
     undefined,
     {
-      ...(config.GOALS_TEMPLATES
-        ? { templates: { focus: config.GOALS_FOCUS_TEMPLATE, checkIn: config.GOALS_CHECKIN_TEMPLATE, summary: config.GOALS_SUMMARY_TEMPLATE } }
+      ...(config.GOALS_TEMPLATES.length
+        ? {
+            templates: {
+              ...(config.GOALS_TEMPLATES.includes('focus') ? { focus: config.GOALS_FOCUS_TEMPLATE } : {}),
+              ...(config.GOALS_TEMPLATES.includes('checkin') ? { checkIn: config.GOALS_CHECKIN_TEMPLATE } : {}),
+              ...(config.GOALS_TEMPLATES.includes('summary') ? { summary: config.GOALS_SUMMARY_TEMPLATE } : {}),
+            },
+          }
         : {}),
       plannerPact: () => plannerPeople.pact(),
       link: { token: (pact, member, today) => goalLinks.token(pact.id, member.id, today), base },
