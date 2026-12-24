@@ -175,13 +175,17 @@ Samples: `{{1}}` `Sai`, `{{2}}` `Chess puzzles: 2  ▸ Good sleep (yes or no?)  
 
 **`goals_summary`**: Sunday from 18:00, only to people on the weekly planner without a pact (2.4, Weekly planner without a pact). Pact members get their goals inside the pact's weekly summary instead.
 ```
-Hi {{1}}, here is how your week went.
+Hi {{1}}, your goal tracker for the week of {{2}} is now closed.
 
-{{2}}
+Result: {{3}}
 
-Send "plan my week" to set next week's goals.
+Moved to next week: {{4}}
+
+These were added to your tracker for next week.
 ```
-Samples: `{{1}}` `Maya`, `{{2}}` `4 of 6 hit (Chess puzzles 8/10 puzzles, Interview study 2 h/3 h)`.
+Samples: `{{1}}` `Maya`, `{{2}}` `December 14`, `{{3}}` `4 of 6 goals hit (Chess puzzles 8/10, Interview study 2 h/3 h)`, `{{4}}` `5 habits and targets, plus 2 open to-dos: Scan passports, Book dentist`. `{{4}}` is what next week starts with: its own goals if it's already planned, otherwise what carries over on Monday. The button is the same **Open my goals** button as on `goals_focus`.
+
+Why this wording: Meta's automatic check rejected friendlier versions ("here is how your week went", "Send plan my week…", "Reply with any changes") as **Marketing**. A dated, closed period with no request in the text passes as Utility. The text also can't end with a variable, hence the last line.
 
 **Turning them on:** each one can be turned on as soon as it's **Active**. `GOALS_TEMPLATES` lists the approved ones: `focus`, `checkin` and `summary`, comma-separated (for example `focus,checkin`), or `true` for all three. A template that's left out, or not approved yet, isn't used: that message stays text-only inside the 24-hour window. Never list one that isn't **Active**, or its sends fail with 132001. Production sets `focus,checkin`: `goals_summary` hasn't been submitted yet, so add `summary` once it's Active. Locally that's a line in `.env` (2.1). In Azure the setting has to be added to the Container App's environment variables in `infra/modules/resources.bicep` and applied with `azd provision` (3.3). Setting it by hand in the Azure portal works too, but the next `azd provision` would remove it. With it `false` (the default), none of the three is used. If you name the templates differently, set `GOALS_FOCUS_TEMPLATE`, `GOALS_CHECKIN_TEMPLATE` and `GOALS_SUMMARY_TEMPLATE` too.
 
@@ -411,7 +415,7 @@ A *pact* is a group of 2 to 8 people who do the same workouts every day and agre
 - **Morning focus.** From the member's card time until noon, a short message lists today's goals, what's still open this week, and what to report tonight.
 - **Evening check-in.** From 21:00 until 23:00 (the member's time), a message lists what's still open today: planned items with nothing logged, daily goals not answered (yes or no?), feel goals not rated (1–5?), and tasks due today. Nothing open, nothing sent. The member answers in their own words and it's logged like any other message.
 - **Which members get them.** The focus and the check-in are plain text, so they go only to members who messaged the number in the last 24 hours (anyone logging daily is inside that window), unless their goal templates are approved and listed in `GOALS_TEMPLATES` (1.2).
-- **Sunday summary.** Each member's own summary gets a **Your goals** line ("4 of 6 hit; still open: …") and ends with a reminder that goals carry over, and to send `plan my week` to change next week's. Partners' summaries never show it.
+- **Sunday summary.** Each member's own summary gets a **Your goals** line ("4 of 6 hit; still open: …"), then **Coming into next week** ("6 habits and targets, plus 2 open to-dos: Scan passports, Book dentist": next week's own goals if already planned, otherwise a preview of what carries over on Monday, nothing saved), and ends with a reminder that goals carry over, and to send `plan my week` to change next week's. Partners' summaries never show it.
 - **Privacy.** Goals are private. The coach sees only the asking member's own goals and is told never to share them, and partners never see them.
 - **Storage and model.** Goals use the same GPT-5.5 deployment as the planner (3.6). They're kept in the Cosmos container `goals`, one item per member and week. `azd provision` creates that container (3.3).
 
@@ -473,7 +477,7 @@ If the router fails or no model is set up, the app falls back to the old path: g
 2. **Add a person**: name, phone with country code, time zone, and when their morning focus may start (default 07:00).
 3. **Ask them to text "hi" to the number.** Nothing is sent to them before that: until the goal templates (1.2) are approved, the app can only message people who wrote in the last 24 hours. Their "hi" gets the planner help.
 
-From then on they get everything in *Weekly goals* above except the workout: planning, logging, `goals`, the goals page, the morning focus and the 21:00 check-in. Instead of the pact's Sunday summary they get a goals-only one on Sunday at 18:00 ("📊 Your week") with a nudge to plan next week. Questions go to the same GPT-5.5 deployment with planner-only instructions and their goals as facts. Pact words like `done`, `swap` or `paid` get a short note that those are for the workout pact.
+From then on they get everything in *Weekly goals* above except the workout: planning, logging, `goals`, the goals page, the morning focus and the 21:00 check-in. Instead of the pact's Sunday summary they get a goals-only one on Sunday at 18:00 ("📊 Your week") with the same **Next week** preview and a nudge to plan next week. Questions go to the same GPT-5.5 deployment with planner-only instructions and their goals as facts. Pact words like `done`, `swap` or `paid` get a short note that those are for the workout pact.
 
 How it fits together: everyone on the planner is one group with the id `planner`, so their goal weeks, links and AI usage (3.8) work exactly like a pact member's. That id is reserved: a pact named "Planner" gets `planner-pact`. A phone is in one pact **or** on the planner, never both (a pact already includes the planner); the server refuses the second with `409`. Removing someone keeps their goals: add them again under the same name to get them back. The list is one document, `planner:people`, in the Cosmos container `plans`, so it needs no new Azure resource.
 

@@ -291,7 +291,35 @@ describe('timed messages for planner people', () => {
     expect(await goals.sendSummary()).toEqual({ queued: 0, outsideWindow: 0 });
     expect(sent.map((s) => s.to)).toEqual([MAYA]);
     expect(sent[0]!.text).toContain('📊 *Your week*');
+    expect(sent[0]!.text).toContain('↪️ *Next week:* 2 habits and targets');
     expect(sent[0]!.text).toContain('plan my week');
+  });
+
+  it('preview what carries into next week: open to-dos, not the finished ones', async () => {
+    const { store, goals } = await setup(pst('2026-12-20', '18:30'));
+    const tasks: Goal[] = [
+      { id: 'passports', title: 'Scan passports', kind: 'task', target: 1 },
+      { id: 'dentist', title: 'Book dentist', kind: 'task', target: 1 },
+    ];
+    await store.saveGoalWeek(mayaWeek({ goals: [...GOALS, ...tasks], log: [{ goalId: 'dentist', date: '2026-12-15', amount: 1, at: 'x', messageId: 'm2' }] }));
+    const pact = { id: PLANNER_PACT_ID } as never;
+    const member = { id: 'maya' } as never;
+    expect(await goals.nextWeekLine(pact, member, WEEK)).toBe('2 habits and targets, plus 1 open to-do: Scan passports');
+    // Nothing was saved for next week: the real carry-over still happens on Monday.
+    expect(await store.getGoalWeek(goalWeekId(PLANNER_PACT_ID, 'maya', '2026-12-21'))).toBeUndefined();
+  });
+
+  it('show next week\'s own goals when it is already planned, and nothing once it was cleared', async () => {
+    const { store, goals } = await setup(pst('2026-12-20', '18:30'));
+    await store.saveGoalWeek(mayaWeek());
+    const next = { ...mayaWeek(), id: goalWeekId(PLANNER_PACT_ID, 'maya', '2026-12-21'), weekStart: '2026-12-21', log: [] };
+    const pact = { id: PLANNER_PACT_ID } as never;
+    const member = { id: 'maya' } as never;
+    await store.saveGoalWeek({ ...next, goals: [{ id: 'read', title: 'Read', kind: 'time', target: 120 }] });
+    expect(await goals.nextWeekLine(pact, member, WEEK)).toBe('1 habit and target');
+    const stored = (await store.getGoalWeek(next.id))!;
+    await store.saveGoalWeek({ ...stored, goals: [], carriedFrom: WEEK }, (stored as { version?: string }).version);
+    expect(await goals.nextWeekLine(pact, member, WEEK)).toBeUndefined();
   });
 
   it('use the goals_summary template outside the window only when templates are on', async () => {
@@ -304,6 +332,8 @@ describe('timed messages for planner people', () => {
     expect(await on.goals.sendSummary()).toEqual({ queued: 1, outsideWindow: 0 });
     const t = on.sent[0]!.template!;
     expect(t.name).toBe('goals_summary');
+    const body = (t.components as { parameters: { text?: string }[] }[])[0]!.parameters.map((p) => p.text);
+    expect(body).toEqual(['Maya', 'December 14', expect.stringContaining('of 2 hit'), '2 habits and targets']);
     expect(JSON.stringify(t)).toContain('tok-planner-maya-2026-12-20');
   });
 

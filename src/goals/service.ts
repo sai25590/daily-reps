@@ -587,6 +587,22 @@ export class GoalService {
     return `${hit} of ${p.length} hit${open.length ? `; still open: ${open.slice(0, 4).map((x) => `${x.goal.title} ${x.label}`).join(', ')}${rest}` : ' 🎉'}`;
   }
 
+  /**
+   * For the Sunday summaries: what next week starts with. Next week's own goals when already planned; otherwise
+   * a preview of what this week will carry over on Monday (carryOver, the same rule thisWeek applies), saving
+   * nothing. "6 habits and targets, plus 2 open to-dos: Scan passports, Book dentist". Undefined when nothing.
+   */
+  async nextWeekLine(pact: Pact, member: Member, weekStart: string): Promise<string | undefined> {
+    const nextStart = addDays(weekStart, 7);
+    const next = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, nextStart));
+    if (next?.goals.length) return goalsPreview(next.goals);
+    if (next?.carriedFrom) return undefined; // carried over once and then cleared on purpose
+    const week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, weekStart));
+    if (!week?.goals.length) return undefined;
+    const { goals } = carryOver(await this.progress(pact, member, week), week.days, nextStart, nextStart);
+    return goals.length ? goalsPreview(goals) : undefined;
+  }
+
   // ---- the goals page ------------------------------------------------------------------------------------
 
   /** Everything the goals page shows for one week (this week when not given): goals, plan, log, progress. */
@@ -818,13 +834,17 @@ export class GoalService {
         const id = `goalsummary:${pact!.id}:${member.id}:${weekStart}`;
         if (await this.store.getWork('outbox', id)) continue;
         const line = await this.summaryLine(pact!, member, weekStart);
+        const next = await this.nextWeekLine(pact!, member, weekStart);
         const text = line
-          ? `📊 *Your week*\n\n🎯 Goals: ${line}\n\nYour goals carry over to next week, with the to-dos still open. Send *plan my week* to change them.`
-          : '📊 *Your week*\n\nNo goals this week. Send *plan my week* to set next week\'s: habits, to-dos, time to put in.';
-        // Template `goals_summary` (README 1.2): {{1}} the name, {{2}} how the week went; button: the goals page.
+          ? `📊 *Your week*\n\n🎯 Goals: ${line}${next ? `\n\n↪️ *Next week:* ${next}` : ''}\n\nYour goals carry over to next week, with the to-dos still open. Send *plan my week* to change them.`
+          : `📊 *Your week*\n\nNo goals this week.${next ? `\n\n↪️ *Next week:* ${next}` : ''} Send *plan my week* to set next week's: habits, to-dos, time to put in.`;
+        // Template `goals_summary` (README 1.2): {{1}} the name, {{2}} the week ("December 14"), {{3}} how it went,
+        // {{4}} what next week starts with; button: the goals page.
         const how = await this.deliver(id, pact!, member, today, text, this.messaging.templates?.summary, [
           param(member.name, 40, 'there'),
+          param(longDate(weekStart), 30, 'this week'),
           param(line ?? 'no goals set this week', 450, 'no goals set this week'),
+          param(next ?? 'nothing yet', 350, 'nothing yet'),
         ]);
         if (how === 'outside') {
           result.outsideWindow++;
@@ -1004,6 +1024,18 @@ export interface GoalRecord {
 
 const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const dayKey = (date: string) => DAY_KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+const longDate = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+
+/** "6 habits and targets, plus 2 open to-dos: Scan passports, Book dentist" (at most 3 to-do titles). */
+export function goalsPreview(goals: readonly Goal[]): string {
+  const tasks = goals.filter((g) => g.kind === 'task');
+  const habits = goals.length - tasks.length;
+  const titles = tasks.slice(0, 3).map((g) => g.title).join(', ') + (tasks.length > 3 ? `, and ${tasks.length - 3} more` : '');
+  const todo = tasks.length ? `${tasks.length} open to-do${tasks.length === 1 ? '' : 's'}: ${titles}` : '';
+  const hab = habits ? `${habits} habit${habits === 1 ? '' : 's'} and target${habits === 1 ? '' : 's'}` : '';
+  return hab && todo ? `${hab}, plus ${todo}` : hab || todo;
+}
+
 const shortDate = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 
 /** The pact's required workout days in a week for this member, from the start date on. */

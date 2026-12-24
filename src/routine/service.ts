@@ -45,7 +45,7 @@ export class RoutineService {
      */
     private readonly record?: { token: (pact: Pact, member: Member, today: string) => string; base: string; button: boolean },
     /** Weekly goals (src/goals): a line on the member's own goals in their summary, and a nudge to plan next week's. */
-    private readonly goals?: Pick<GoalService, 'summaryLine'>,
+    private readonly goals?: Pick<GoalService, 'summaryLine' | 'nextWeekLine'>,
   ) {}
 
   async run(): Promise<RoutineResult> {
@@ -170,6 +170,7 @@ export class RoutineService {
     const days = next ? DAYS.map((d) => `${d[0]!.toUpperCase()}${d.slice(1)}: ${short(next.days[d])}`) : [];
 
     const goalLine = await this.goals?.summaryLine(pact, member, monday);
+    const goalNext = goalLine ? await this.goals?.nextWeekLine(pact, member, monday) : undefined;
     const token = this.record?.token(pact, member, today);
     // Template `weekly_summary` (README 1.2): a variable can't hold line breaks, so items are run together with ▸.
     const bullets = (xs: string[]) => xs.map((x) => `▸ ${x}`).join('  ');
@@ -185,7 +186,7 @@ export class RoutineService {
       '📊 *Weekly summary*',
       `*This week*\n${list(lines)}`,
       ...(unpaid.length ? [`*Still unpaid*\n${list(unpaid.map((u) => `${u.name}: ${u.total}`))}`] : []),
-      ...(goalLine ? [`*Your goals*\n▸ ${goalLine}`] : []),
+      ...(goalLine ? [`*Your goals*\n▸ ${goalLine}${goalNext ? `\n▸ Coming into next week: ${goalNext}` : ''}`] : []),
       `*Next week*\n${days.length ? list(days) : nextWeek}`,
       ...(token ? [`📈 Your track record: ${this.record!.base}/me/${token}`] : []),
       this.goals ? 'Ask me anything about it, or send *plan my week* to change next week\'s goals (they carry over otherwise).' : 'Ask me anything about it.',

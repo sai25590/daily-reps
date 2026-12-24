@@ -284,6 +284,8 @@ describe('goals in the Sunday summary', () => {
     expect((await routine.run()).summaries).toBe(2);
     const sai = sent.find((s) => s.requestId === 'summary:crew:sai:2026-12-14')!.text!;
     expect(sai).toContain('*Your goals*\n▸ 1 of 6 hit; still open: Chess puzzles 0/10 puzzles, Interview study 0 min/3 h, Good sleep 0/7 days, Keep calm not rated yet');
+    expect(sai).toMatch(/\n▸ Coming into next week: \d+ habits and targets\n/);
+    expect(sai).not.toContain('open to-do'); // the only to-do was finished
     expect(sai).toContain('send *plan my week*');
     const ravi = sent.find((s) => s.requestId === 'summary:crew:ravi:2026-12-14')!.text!;
     expect(ravi).not.toContain('Your goals');
