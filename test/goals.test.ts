@@ -7,7 +7,7 @@ import { plannerHelp } from '../src/chat/help';
 import { pactRecords } from '../src/checkin/record';
 import { CheckInService } from '../src/checkin/service';
 import { carryOver, goalWeekId, progressOf, tidyDays, tidyGoals, type Goal, type GoalLog, type GoalWeek } from '../src/goals/model';
-import { GptGoalPlanner, type GoalPlanner, type IntakeResult, type PlanResult } from '../src/goals/planner';
+import { GptGoalPlanner, type GoalPlanner, type IntakeResult, type PlanResult, type ResolutionsResult } from '../src/goals/planner';
 import { focusText, GoalService, isGoalsCommand, isPlanCommand, type GoalMessaging } from '../src/goals/service';
 import { Notifier } from '../src/notify/notifier';
 import { DEFAULT_WEEK, type Pact } from '../src/pact/model';
@@ -52,11 +52,12 @@ function goalWeek(extra: Partial<GoalWeek> = {}): GoalWeek {
   };
 }
 
-function fakePlanner(plans: PlanResult[] = [], intakes: IntakeResult[] = []) {
+function fakePlanner(plans: PlanResult[] = [], intakes: IntakeResult[] = [], years: ResolutionsResult[] = []) {
   return {
     configured: true,
     plan: vi.fn<GoalPlanner['plan']>(async () => plans.shift()!),
     intake: vi.fn<GoalPlanner['intake']>(async () => intakes.shift()!),
+    resolutions: vi.fn<GoalPlanner['resolutions']>(async () => years.shift()!),
   };
 }
 

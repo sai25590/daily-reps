@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { param } from '../card/card';
 import { weekday } from '../checkin/service';
-import { isRequired, localTime, type CheckIn } from '../checkin/model';
+import { isDone, isRequired, localTime, type CheckIn } from '../checkin/model';
 import type { Logger } from '../logger';
 import type { Notifier, TemplateNotice } from '../notify/notifier';
 import type { Member, Pact } from '../pact/model';
@@ -16,7 +16,18 @@ import {
   hours,
   itemText,
   MAX_GOALS,
+  MAX_RESOLUTIONS,
   carryOver,
+  goalYearId,
+  resolutionDone,
+  resolutionInput,
+  resolutionProgress,
+  tidyResolutions,
+  type GoalYear,
+  type Resolution,
+  type ResolutionProgress,
+  type ResolutionSources,
+  type StoredGoalYear,
   progressOf,
   tidyDays,
   tidyGoals,
@@ -31,7 +42,7 @@ import {
 } from './model';
 import type { GoalPlanner, IntakeResult } from './planner';
 
-type GoalStore = Pick<Store, 'getGoalWeek' | 'saveGoalWeek' | 'listGoalWeeks' | 'getContact' | 'savePlanning' | 'saveChat' | 'listCheckIns' | 'listPacts' | 'getWork'>;
+type GoalStore = Pick<Store, 'getGoalWeek' | 'saveGoalWeek' | 'listGoalWeeks' | 'getGoalYear' | 'saveGoalYear' | 'getContact' | 'savePlanning' | 'saveChat' | 'listCheckIns' | 'listPacts' | 'getWork'>;
 
 export interface GoalMessaging {
   /**
@@ -67,9 +78,20 @@ const CANCEL_RE = /^(cancel|stop planning|never ?mind|forget it|quit)$/;
 const OK_RE = /^(ok|okay|k|yes|yep|yeah|y|sure|looks good|good|great|perfect|sounds good|confirm|confirmed|go|lgtm|do it|👍|✅)$/;
 const ADD_RE = /^(add|new task|task|todo|to-?do)\b/;
 
+// "resolutions", "my resolutions", "new year resolutions", "new year's resolutions"; and to set or change them.
+const RES_RE = /^(my )?(new ?year'?s? )?resolutions?$/;
+const RES_PLAN_RE = /^(plan|set|change|edit|update|redo|new) (my )?(new ?year'?s? )?resolutions?$/;
+/** From this day of December, resolutions are set for the coming year. */
+const NEXT_YEAR_FROM = '12-15';
+
 const clean = (text: string) => text.trim().toLowerCase().replace(/[.!?]+$/, '').trim();
 export const isPlanCommand = (text: string) => PLAN_RE.test(clean(text));
 export const isGoalsCommand = (text: string) => GOALS_RE.test(clean(text));
+export const isResolutionsCommand = (text: string) => RES_RE.test(clean(text)) || RES_PLAN_RE.test(clean(text));
+/** The year whose resolutions are set now: next year from December 15, this year before. */
+export const resolutionYear = (today: string) => Number(today.slice(0, 4)) + (today.slice(5) >= NEXT_YEAR_FROM ? 1 : 0);
+/** The year a week's goals count toward: the year its Sunday falls in. */
+const weekYear = (weekStart: string) => Number(addDays(weekStart, 6).slice(0, 4));
 
 /**
  * Weekly goals for one member: planned with the AI in a short chat ("plan my week"), logged by texting what they did,
@@ -94,6 +116,7 @@ export class GoalService {
     const planning = contact?.planning && this.now().getTime() - Date.parse(contact.planning.startedAt) < PLANNING_MS ? contact.planning : undefined;
 
     if (isPlanCommand(text)) return this.startPlanning(pact, member);
+    if (isResolutionsCommand(text)) return this.resolutionsCommand(pact, member, text);
     if (planning) return this.continuePlanning(pact, member, planning, text);
     if (isGoalsCommand(text)) return this.status(pact, member);
     if (!this.planner.configured) return undefined;
@@ -113,7 +136,7 @@ export class GoalService {
    * planning conversation. The chat sends these straight to handle(), without asking the router.
    */
   async ownsDirectly(member: Member, text: string): Promise<boolean> {
-    if (isPlanCommand(text) || isGoalsCommand(text)) return true;
+    if (isPlanCommand(text) || isGoalsCommand(text) || isResolutionsCommand(text)) return true;
     const planning = (await this.store.getContact(member.phone))?.planning;
     return !!planning && this.now().getTime() - Date.parse(planning.startedAt) < PLANNING_MS;
   }
@@ -124,7 +147,8 @@ export class GoalService {
     const weekStart = mondayOf(this.today(member));
     let week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, weekStart));
     if (!week?.goals.length && !week?.carriedFrom) week = await this.store.getGoalWeek(goalWeekId(pact.id, member.id, addDays(weekStart, -7)));
-    return (week?.goals ?? []).filter((g) => g.kind !== 'workout').map((g) => g.title);
+    const year = await this.store.getGoalYear(goalYearId(pact.id, member.id, Number(this.today(member).slice(0, 4))));
+    return [...(week?.goals ?? []).filter((g) => g.kind !== 'workout').map((g) => g.title), ...(year?.resolutions ?? []).map((r) => `${r.title} (resolution)`)];
   }
 
   /**
@@ -185,7 +209,11 @@ export class GoalService {
   private async continuePlanning(pact: Pact, member: Member, planning: PlanningState, text: string): Promise<string> {
     if (CANCEL_RE.test(clean(text))) {
       await this.store.savePlanning(member.phone, undefined);
-      return 'Okay, I stopped planning. Your goals stay as they were.';
+      return planning.year ? 'Okay, I stopped. Your resolutions stay as they were.' : 'Okay, I stopped planning. Your goals stay as they were.';
+    }
+    if (planning.year) {
+      if (planning.draft?.resolutions && OK_RE.test(clean(text))) return this.commitResolutions(pact, member, planning);
+      return this.continueResolutions(pact, member, planning, text);
     }
     if (planning.draft && OK_RE.test(clean(text))) return this.commit(pact, member, planning);
 
@@ -204,6 +232,7 @@ export class GoalService {
         from: from > planning.weekStart ? from : planning.weekStart,
         workouts: await this.workoutDays(pact, member, planning.weekStart),
         lastWeek: await this.lastWeek(pact, member, planning.weekStart),
+        resolutions: await this.resolutionLines(pact, member, weekYear(planning.weekStart)),
         ...(current ? { current: { goals: current.goals, days: current.days } } : {}),
         turns,
         owner: { pactId: pact.id, memberId: member.id },
@@ -227,14 +256,147 @@ export class GoalService {
     const draft = planning.draft!;
     const { from } = this.planningWeek(member);
     const start = from > planning.weekStart ? from : planning.weekStart;
+    const goals = await this.linkable(pact, member, weekYear(planning.weekStart), draft.goals);
     const saved = await this.update(pact, member, planning.weekStart, (w) => ({
       ...w,
-      goals: draft.goals,
+      goals,
       days: { ...keepBefore(w.days, start), ...pickFrom(draft.days, start) },
     }));
     await this.store.savePlanning(member.phone, undefined);
     this.logger.info({ pact: pact.id, member: member.id, weekStart: planning.weekStart, goals: saved.goals.length }, 'goal week set');
     return `✅ Your week is set: ${saved.goals.length} ${saved.goals.length === 1 ? 'goal' : 'goals'}. Each morning I'll send your focus for the day.\n\nTell me what you get done, like "did 3 puzzles" or "studied 1h". Send "goals" to see where you stand, or "add task: …" any day.${this.linkLine(pact, member)}`;
+  }
+
+  // ---- New Year resolutions -------------------------------------------------------------------------------
+
+  /** "resolutions": where they stand, or (none yet, or "change resolutions") a conversation to set them. */
+  private async resolutionsCommand(pact: Pact, member: Member, text: string): Promise<string> {
+    const today = this.today(member);
+    const year = resolutionYear(today);
+    const current = await this.store.getGoalYear(goalYearId(pact.id, member.id, year));
+    if (current?.resolutions.length && !RES_PLAN_RE.test(clean(text))) return this.yearStatus(pact, member, year);
+    if (!this.planner.configured) return 'I can\'t set resolutions yet (no AI model is set up).';
+    await this.store.savePlanning(member.phone, { weekStart: mondayOf(today), year, startedAt: this.now().toISOString(), turns: [] });
+    const last = await this.store.getGoalYear(goalYearId(pact.id, member.id, year - 1));
+    const lines = [
+      `🎆 Let's set your resolutions for ${year}.`,
+      '',
+      'Tell me what you want from the year, in your own words. For example: "read more, run a half marathon in October, learn Carnatic basics, sleep better, more time with the kids".',
+      '',
+      'I\'ll turn them into a few targets I can track week by week: when you plan a week, I\'ll suggest goals that move them forward.',
+    ];
+    if (current?.resolutions.length) lines.push('', `Now: ${current.resolutions.map((r) => r.title).join(', ')}. Tell me what to change.`);
+    else if (last?.resolutions.length) lines.push('', `Last year: ${last.resolutions.map((r) => r.title).join(', ')}.`);
+    lines.push('', 'Send "cancel" to stop.');
+    this.logger.info({ pact: pact.id, member: member.id, year }, 'resolution planning started');
+    return lines.join('\n');
+  }
+
+  private async continueResolutions(pact: Pact, member: Member, planning: PlanningState, text: string): Promise<string> {
+    const year = planning.year!;
+    const at = this.now().toISOString();
+    const turns: ChatTurn[] = [...planning.turns, { role: 'user' as const, text: text.slice(0, 1500), at }].slice(-12);
+    const current = planning.draft?.resolutions ?? (await this.store.getGoalYear(goalYearId(pact.id, member.id, year)))?.resolutions;
+    const { week } = await this.thisWeek(pact, member);
+    let result;
+    try {
+      result = await this.planner.resolutions({
+        name: member.name,
+        now: this.nowText(member),
+        year,
+        ...(current?.length ? { current } : {}),
+        lastYear: await this.resolutionLines(pact, member, year - 1),
+        goals: (week?.goals ?? []).filter((g) => g.kind !== 'workout').map((g) => `- ${g.title}`).join('\n'),
+        turns,
+        owner: { pactId: pact.id, memberId: member.id },
+      });
+    } catch (err) {
+      this.logger.error({ err, pact: pact.id, member: member.id }, 'resolution planner failed');
+      return 'Sorry, I couldn\'t do that just now. Send it again in a minute.';
+    }
+    if (result.status === 'ask') {
+      await this.store.savePlanning(member.phone, { ...planning, turns: [...turns, { role: 'assistant', text: result.questions, at }] });
+      this.logger.info({ pact: pact.id, member: member.id }, 'resolution planner asked');
+      return result.questions;
+    }
+    const draft = { goals: [], days: {}, summary: result.summary, resolutions: result.resolutions };
+    await this.store.savePlanning(member.phone, { ...planning, draft, turns: [...turns, { role: 'assistant', text: result.summary, at }] });
+    this.logger.info({ pact: pact.id, member: member.id, resolutions: result.resolutions.length }, 'resolutions proposed');
+    return `${result.summary}\n\nReply *ok* to save them, or tell me what to change.`;
+  }
+
+  private async commitResolutions(pact: Pact, member: Member, planning: PlanningState): Promise<string> {
+    const year = planning.year!;
+    const resolutions = planning.draft!.resolutions!;
+    const ids = new Set(resolutions.map((r) => r.id));
+    await this.updateYear(pact, member, year, (y) => ({ ...y, resolutions, log: y.log.filter((l) => ids.has(l.resolutionId)) }));
+    await this.store.savePlanning(member.phone, undefined);
+    this.logger.info({ pact: pact.id, member: member.id, year, resolutions: resolutions.length }, 'resolutions set');
+    const starts = year > Number(this.today(member).slice(0, 4)) ? ` They start on January 1.` : '';
+    return [
+      `✅ Your ${year} resolutions are set: ${resolutions.length}.${starts}`,
+      '',
+      'When you plan a week, I\'ll suggest goals that move them forward, and logging those goals counts toward the year. Send *plan my week* to link this week\'s goals now.',
+      '',
+      'On the 1st of each month I\'ll tell you how they\'re going. Send *resolutions* anytime to see where you stand.',
+    ].join('\n') + this.linkLine(pact, member);
+  }
+
+  /** "resolutions" once they're set: each with the year's progress and whether it's on pace. */
+  private async yearStatus(pact: Pact, member: Member, year: number): Promise<string> {
+    const today = this.today(member);
+    const { progress } = await this.yearProgress(pact, member, year, today);
+    const lines = [`🎆 *Your ${year} resolutions*`, ...progress.map((p) => `${statusIcon(p)} ${p.resolution.title}: ${p.label}${p.hit ? '' : ` (${p.status})`}`)];
+    if (year > Number(today.slice(0, 4))) lines.push('', 'They start on January 1.');
+    lines.push('', 'Send *change resolutions* to change them.');
+    return lines.join('\n') + this.linkLine(pact, member);
+  }
+
+  /** Read-modify-write a member's resolution year, creating it if needed. Retries when someone else saved in between. */
+  private async updateYear(pact: Pact, member: Member, year: number, fn: (y: GoalYear) => GoalYear): Promise<GoalYear> {
+    const id = goalYearId(pact.id, member.id, year);
+    for (let i = 0; i < 5; i++) {
+      const cur = await this.store.getGoalYear(id);
+      const at = this.now().toISOString();
+      const base: GoalYear = cur
+        ? { id, type: 'year', pactId: cur.pactId, memberId: cur.memberId, year: cur.year, resolutions: cur.resolutions, log: cur.log, createdAt: cur.createdAt, updatedAt: cur.updatedAt }
+        : { id, type: 'year', pactId: pact.id, memberId: member.id, year, resolutions: [], log: [], createdAt: at, updatedAt: at };
+      const next = { ...fn(base), updatedAt: at };
+      if ((await this.store.saveGoalYear(next, cur?.version)) === 'ok') return next;
+    }
+    throw new Error(`goal year ${id}: too many concurrent changes`);
+  }
+
+  /** The year's resolutions and their progress (empty without any), from the year's log, its weeks and done workouts. */
+  async yearProgress(pact: Pact, member: Member, year: number, today: string): Promise<{ doc?: StoredGoalYear; progress: ResolutionProgress[]; sources?: ResolutionSources }> {
+    const doc = await this.store.getGoalYear(goalYearId(pact.id, member.id, year));
+    if (!doc?.resolutions.length) return { ...(doc ? { doc } : {}), progress: [] };
+    const sources = await this.yearSources(pact, member, year, doc);
+    return { doc, sources, progress: doc.resolutions.map((r) => resolutionProgress(r, sources, year, today)) };
+  }
+
+  private async yearSources(pact: Pact, member: Member, year: number, doc: GoalYear): Promise<ResolutionSources> {
+    const first = `${year}-01-01`;
+    const last = `${year}-12-31`;
+    const weeks = (await this.store.listGoalWeeks(pact.id, member.id, 60)).filter((w) => w.weekStart <= last && addDays(w.weekStart, 6) >= first);
+    const workoutDates: string[] = [];
+    for (const w of weeks.filter((x) => x.goals.some((g) => g.kind === 'workout' && g.resolutionId))) {
+      const mine = (await this.store.listCheckIns(pact.id, w.weekStart)).filter((c) => c.memberId === member.id && isDone(c));
+      workoutDates.push(...mine.map((c) => c.date));
+    }
+    return { log: doc.log, weeks, workoutDates };
+  }
+
+  /** The year's resolutions for the AI, one line each with the id, progress and pace; empty without any. */
+  private async resolutionLines(pact: Pact, member: Member, year: number): Promise<string> {
+    const { progress } = await this.yearProgress(pact, member, year, this.today(member));
+    return progress.map((p) => `- ${p.resolution.id}: ${p.resolution.title} (${p.resolution.kind}): ${p.label} so far in ${year}, ${p.status}`).join('\n');
+  }
+
+  /** Goals with links only to resolutions the year has. */
+  private async linkable(pact: Pact, member: Member, year: number, goals: Goal[]): Promise<Goal[]> {
+    const doc = await this.store.getGoalYear(goalYearId(pact.id, member.id, year));
+    return keepLinks(goals, new Set((doc?.resolutions ?? []).map((r) => r.id)));
   }
 
   // ---- logging and changes ---------------------------------------------------------------------------------
@@ -256,6 +418,7 @@ export class GoalService {
         goals: progress.length ? progress.map((p) => `- ${p.goal.id}: ${p.goal.title} (${p.goal.kind}): ${p.label}`).join('\n') : 'None yet.',
         plan: planText(week, today),
         current: { goals: week?.goals ?? [], days: week?.days ?? {} },
+        resolutions: await this.resolutionLines(pact, member, Number(today.slice(0, 4))),
         message: text.slice(0, 1500),
         history,
         owner: { pactId: pact.id, memberId: member.id },
@@ -265,6 +428,11 @@ export class GoalService {
       return 'Sorry, I couldn\'t log that just now. Send it again in a minute.';
     }
     if (!result.handled) return undefined;
+
+    // Resolutions: a changed goal keeps only a link to one of this year's; "res:<id>" logs go on the year itself.
+    const year = Number(today.slice(0, 4));
+    const resIds = new Set(((await this.store.getGoalYear(goalYearId(pact.id, member.id, year)))?.resolutions ?? []).map((r) => r.id));
+    if (result.change) result = { ...result, change: { ...result.change, goals: keepLinks(result.change.goals, resIds) } };
 
     const dates = new Set(weekDates(weekStart).filter((d) => d <= today));
     const at = this.now().toISOString();
@@ -276,9 +444,25 @@ export class GoalService {
       return {
         ...w,
         log: w.log.some((l) => l.messageId === messageId) ? w.log : [...w.log, ...logs],
+        // (resolution logs, "res:…", go on the year below)
         ...(result.change ? { goals: result.change.goals, days: applyEdits(w.days, result.change, today, weekStart) } : {}),
       };
     });
+    const direct = result.logs.filter(
+      (l) => l.goalId.startsWith('res:') && resIds.has(l.goalId.slice(4)) && dates.has(l.date) && l.date.startsWith(`${year}-`) && Number.isFinite(l.amount) && l.amount >= 0 && l.amount <= 100_000,
+    );
+    if (direct.length) {
+      await this.updateYear(pact, member, year, (y) =>
+        y.log.some((l) => l.messageId === messageId)
+          ? y
+          : { ...y, log: [...y.log, ...direct.map((l) => ({ resolutionId: l.goalId.slice(4), date: l.date, amount: l.amount, ...(l.note ? { note: l.note } : {}), at, messageId }))] },
+      );
+    }
+    // The resolutions this message moved: logged straight, or through a goal linked to one.
+    const touched = new Set([
+      ...direct.map((l) => l.goalId.slice(4)),
+      ...result.logs.flatMap((l) => saved.goals.find((g) => g.id === l.goalId)?.resolutionId ?? []).filter((id) => resIds.has(id)),
+    ]);
     // The model writes its reply ("Added …") apart from the change itself: check the adds really landed before saying so.
     const week7 = new Set(weekDates(weekStart));
     const missed = (result.change?.add ?? []).filter((a) => a.date >= today && week7.has(a.date) && !saved.days[a.date]?.some((i) => i.goalId === a.goalId));
@@ -294,7 +478,10 @@ export class GoalService {
     );
     // After a log or a change: the model's one-line confirmation, then today's status as saved (done, left, the
     // week's tally), written by the app so the numbers are real. After a change, the link to see it.
-    const status = result.logs.length || result.change ? `\n\n${statusText(saved, today, await this.progress(pact, member, saved))}` : '';
+    const yearLines = touched.size
+      ? (await this.yearProgress(pact, member, year, today)).progress.filter((p) => touched.has(p.resolution.id)).map((p) => `📆 ${p.resolution.title}: ${p.label} this year (${p.status})`)
+      : [];
+    const status = result.logs.length || result.change ? `\n\n${[statusText(saved, today, await this.progress(pact, member, saved)), ...yearLines].join('\n')}` : '';
     const reply = missed.length
       ? missedText(missed, saved) + this.linkLine(pact, member, 'Add it on your goals page')
       : (result.reply || 'Logged.') + status + (result.change ? this.linkLine(pact, member, 'See your plan') : '');
@@ -367,14 +554,25 @@ export class GoalService {
   async facts(pact: Pact, member: Member): Promise<string[]> {
     const today = this.today(member);
     const { week } = await this.thisWeek(pact, member, today);
-    if (!week?.goals.length) return [];
+    if (!week?.goals.length) {
+      const resolutions = await this.resolutionFacts(pact, member, today);
+      return resolutions.length ? ['', ...resolutions] : [];
+    }
     const progress = await this.progress(pact, member, week);
     return [
       '',
       `${member.name}'s own goals this week (private to them; never share with other members):`,
       ...progress.map((p) => `- ${p.goal.title} (${p.goal.kind}): ${p.label}${p.hit ? ', hit' : ''}`),
       `Planned today: ${todayItems(week, today).join(', ') || 'nothing'}.`,
+      ...(await this.resolutionFacts(pact, member, today)),
     ];
+  }
+
+  private async resolutionFacts(pact: Pact, member: Member, today: string): Promise<string[]> {
+    const year = Number(today.slice(0, 4));
+    const { progress } = await this.yearProgress(pact, member, year, today);
+    if (!progress.length) return [];
+    return [`${member.name}'s resolutions for ${year} (private too): ${progress.map((p) => `${p.resolution.title} ${p.label} (${p.status})`).join('; ')}.`];
   }
 
   /** For the member's own Sunday summary: "4 of 6 hit; still open: Chess puzzles 8/10 puzzles". Undefined without goals. */
@@ -417,7 +615,57 @@ export class GoalService {
       ...(week ? { version: week.version } : {}),
       progress: progress.map((p) => ({ goalId: p.goal.id, label: p.label, ratio: p.ratio, hit: p.hit })),
       weeks,
+      years: await this.yearViews(pact, member, today),
+      linkYear: weekYear(ws),
     };
+  }
+
+  private async yearViews(pact: Pact, member: Member, today: string): Promise<YearView[]> {
+    const thisYear = Number(today.slice(0, 4));
+    const years = resolutionYear(today) > thisYear ? [thisYear, thisYear + 1] : [thisYear];
+    return Promise.all(
+      years.map(async (year) => {
+        const { doc, progress } = await this.yearProgress(pact, member, year, today);
+        return {
+          year,
+          resolutions: doc?.resolutions ?? [],
+          progress: progress.map((p) => ({ resolutionId: p.resolution.id, label: p.label, ratio: p.ratio, hit: p.hit, status: p.status })),
+          ...(doc ? { version: doc.version } : {}),
+        };
+      }),
+    );
+  }
+
+  /**
+   * Save a year's resolutions from the goals page, with the version it was loaded at. Only this year, and next
+   * year from December 15. Things logged straight to a resolution that was removed go with it.
+   */
+  async saveYearFromPage(pact: Pact, member: Member, year: number, body: unknown, version: string | undefined): Promise<PageSave> {
+    const today = this.today(member);
+    const thisYear = Number(today.slice(0, 4));
+    if (year !== thisYear && year !== resolutionYear(today)) return { status: 'readonly' };
+    const parsed = yearInput.safeParse(body);
+    if (!parsed.success) return { status: 'invalid', error: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+    const resolutions = tidyResolutions(parsed.data.resolutions);
+    const sent = parsed.data.resolutions.map((r) => r.id).filter(Boolean);
+    if (resolutions.length !== parsed.data.resolutions.length || new Set(sent).size !== sent.length || sent.some((id) => !resolutions.some((r) => r.id === id))) {
+      return { status: 'invalid', error: 'Each resolution needs a title and a short id of its own (letters, digits and dashes).' };
+    }
+    const id = goalYearId(pact.id, member.id, year);
+    const cur = await this.store.getGoalYear(id);
+    if (cur?.version !== version) return { status: 'conflict' };
+    const at = this.now().toISOString();
+    const ids = new Set(resolutions.map((r) => r.id));
+    const next: GoalYear = {
+      id, type: 'year', pactId: pact.id, memberId: member.id, year, resolutions,
+      log: (cur?.log ?? []).filter((l) => ids.has(l.resolutionId)),
+      createdAt: cur?.createdAt ?? at, updatedAt: at,
+    };
+    if ((await this.store.saveGoalYear(next, cur?.version)) !== 'ok') return { status: 'conflict' };
+    // A resolutions conversation for this year would overwrite what was just saved on "ok".
+    if ((await this.store.getContact(member.phone))?.planning?.year === year) await this.store.savePlanning(member.phone, undefined);
+    this.logger.info({ pact: pact.id, member: member.id, year, resolutions: resolutions.length }, 'resolutions saved from the page');
+    return { status: 'ok', view: await this.view(pact, member) };
   }
 
   /**
@@ -432,7 +680,7 @@ export class GoalService {
     const parsed = pageInput.safeParse(body);
     if (!parsed.success) return { status: 'invalid', error: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
     const input = parsed.data;
-    const goals = tidyGoals(input.goals);
+    const goals = await this.linkable(pact, member, weekYear(weekStart), tidyGoals(input.goals));
     const sent = input.goals.map((g) => g.id).filter(Boolean);
     if (goals.length !== input.goals.length || new Set(sent).size !== sent.length || sent.some((id) => !goals.some((g) => g.id === id))) {
       return { status: 'invalid', error: 'Each goal needs a title and a short id of its own (letters, digits and dashes).' };
@@ -466,7 +714,8 @@ export class GoalService {
     };
     if ((await this.store.saveGoalWeek(next, cur?.version)) !== 'ok') return { status: 'conflict' };
     // A plan being talked through in the chat for this week would overwrite what was just saved on "ok".
-    if ((await this.store.getContact(member.phone))?.planning?.weekStart === weekStart) await this.store.savePlanning(member.phone, undefined);
+    const planning = (await this.store.getContact(member.phone))?.planning;
+    if (planning?.weekStart === weekStart && !planning.year) await this.store.savePlanning(member.phone, undefined);
     this.logger.info({ pact: pact.id, member: member.id, weekStart, goals: goals.length, logs: log.length }, 'goal week saved from the page');
     return { status: 'ok', view: await this.view(pact, member, weekStart) };
   }
@@ -589,6 +838,43 @@ export class GoalService {
     return result;
   }
 
+  /**
+   * Run by every tick: on the 1st of each month, from the member's card time until noon, how their resolutions
+   * went last month and where they stand for the year (on January 1, the whole year). Plain text, so only inside
+   * the 24-hour window. Once per member and month.
+   */
+  async sendYearReview(): Promise<{ queued: number; outsideWindow: number }> {
+    const result = { queued: 0, outsideWindow: 0 };
+    for (const pact of await this.everyone()) {
+      for (const member of pact.members) {
+        try {
+          const now = this.now();
+          const today = localDate(now, member.timeZone);
+          const time = localTime(now, member.timeZone);
+          if (today.slice(8) !== '01' || time < member.morningCard || time >= FOCUS_UNTIL) continue;
+          const lastDay = addDays(today, -1);
+          const month = lastDay.slice(0, 7);
+          const year = Number(lastDay.slice(0, 4));
+          const id = `yearreview:${pact.id}:${member.id}:${month}`;
+          if (await this.store.getWork('outbox', id)) continue;
+          const { progress, sources } = await this.yearProgress(pact, member, year, lastDay);
+          if (!progress.length) continue;
+          const rows = progress.map((p) => ({ p, month: resolutionDone(p.resolution, sources!, `${month}-01`, lastDay) }));
+          const how = await this.deliver(id, pact, member, today, yearReviewText(month, rows), undefined, []);
+          if (how === 'outside') {
+            result.outsideWindow++;
+            continue;
+          }
+          result.queued++;
+          this.logger.info({ pact: pact.id, member: member.id, month, how }, 'year review queued');
+        } catch (err) {
+          this.logger.error({ err, pact: pact.id, member: member.id }, 'year review failed; the next tick retries');
+        }
+      }
+    }
+    return result;
+  }
+
   /** For help: "This week: 2 of 5 goals finished", or that there are none yet. */
   async weekLine(pact: Pact, member: Member): Promise<string> {
     const { week } = await this.thisWeek(pact, member);
@@ -670,6 +956,18 @@ export interface GoalsView {
   hasWorkouts: boolean;
   /** Earlier weeks with goals, newest first. */
   weeks: { weekStart: string; hit: number; total: number }[];
+  /** Resolution years the page shows and can change: this year, and next year from December 15. */
+  years: YearView[];
+  /** The year this week's goals count toward (its Sunday's): the "Counts toward" picker lists its resolutions. */
+  linkYear: number;
+}
+
+export interface YearView {
+  year: number;
+  resolutions: Resolution[];
+  progress: { resolutionId: string; label: string; ratio: number; hit: boolean; status: ResolutionProgress['status'] }[];
+  /** Unset when the year isn't stored yet. Sent back with a save. */
+  version?: string;
 }
 
 export type PageSave = { status: 'ok'; view: GoalsView } | { status: 'conflict' } | { status: 'readonly' } | { status: 'invalid'; error: string };
@@ -816,6 +1114,55 @@ export function statusText(week: GoalWeek, today: string, progress: GoalProgress
 }
 
 /** The reply when adds didn't make it onto the plan, in place of the model's own (which said they did). */
+/** Goals with resolutionId kept only when it's one of `ids`. */
+export function keepLinks(goals: Goal[], ids: Set<string>): Goal[] {
+  return goals.map(({ resolutionId, ...g }) => (resolutionId && ids.has(resolutionId) ? { ...g, resolutionId } : g));
+}
+
+const statusIcon = (p: ResolutionProgress) => (p.hit ? '✅' : p.status === 'behind' ? '⚠️' : '▫️');
+
+const monthName = (month: string) => new Date(`${month}-01T12:00:00Z`).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+
+/** A month's amount for a resolution, in its own terms. */
+function monthAmount(r: Resolution, n: number): string {
+  switch (r.kind) {
+    case 'count':
+      return `${fmtNum(n)}${r.unit ? ` ${r.unit}` : ''}`;
+    case 'time':
+      return hours(n);
+    case 'days':
+      return `${n} ${n === 1 ? 'day' : 'days'}`;
+    case 'milestone':
+      return n ? 'done' : 'not yet';
+    case 'weeks':
+      return `${n} ${n === 1 ? 'week' : 'weeks'}`;
+  }
+}
+
+/**
+ * The monthly review: per resolution, last month's amount and the year so far against pace, then the one most
+ * behind. For December, the year in review instead, and an invitation to set next year's.
+ */
+export function yearReviewText(month: string, rows: { p: ResolutionProgress; month: number }[]): string {
+  const year = Number(month.slice(0, 4));
+  if (month.endsWith('-12')) {
+    const hit = rows.filter((r) => r.p.hit).length;
+    return [
+      `🎆 *Your ${year} in review*`,
+      ...rows.map(({ p }) => `${p.hit ? '✅' : '▫️'} ${p.resolution.title}: ${p.label}`),
+      '',
+      `${hit} of ${rows.length} resolutions done. Send *my resolutions* to set ${year + 1}'s.`,
+    ].join('\n');
+  }
+  const name = monthName(month);
+  const lines = [`📆 *${name} in review*`, ...rows.map(({ p, month: n }) => `${statusIcon(p)} ${p.resolution.title}: ${monthAmount(p.resolution, n)} in ${name.slice(0, 3)} · ${p.label} this year${p.hit ? '' : ` (${p.status})`}`)];
+  const behind = rows.filter((r) => r.p.status === 'behind').sort((a, b) => a.p.ratio - b.p.ratio)[0];
+  lines.push('', behind ? `Furthest behind: ${behind.p.resolution.title}. Send *plan my week* to put time toward it.` : 'Everything is on pace. Keep going!');
+  return lines.join('\n');
+}
+
+const yearInput = z.object({ resolutions: z.array(resolutionInput).max(MAX_RESOLUTIONS) });
+
 /** The note when last week's goals were carried into a new week. */
 export function carriedText(habits: number, tasks: number): string {
   const what = [

@@ -1,5 +1,5 @@
 import type { CheckIn } from '../checkin/model';
-import type { Goal, GoalWeek, PlanItem, StoredGoalWeek } from '../goals/model';
+import type { Goal, GoalWeek, GoalYear, PlanItem, Resolution, StoredGoalWeek, StoredGoalYear } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { PlannerPeople, StoredPlannerPeople } from '../planner/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
@@ -32,13 +32,15 @@ export interface ContactRecord {
 }
 
 export interface PlanningState {
-  /** The Monday of the week being planned. */
+  /** The Monday of the week being planned (when setting resolutions: the Monday they started on). */
   weekStart: string;
+  /** Set when this is a conversation about the year's resolutions, not a week: the year being set. */
+  year?: number;
   startedAt: string;
   /** The planning conversation so far: the member's messages and the planner's questions or proposals. */
   turns: ChatTurn[];
   /** The planner's latest proposal, waiting for "ok". */
-  draft?: { goals: Goal[]; days: Record<string, PlanItem[]>; summary: string };
+  draft?: { goals: Goal[]; days: Record<string, PlanItem[]>; summary: string; resolutions?: Resolution[] };
 }
 
 export interface ChatTurn {
@@ -114,8 +116,11 @@ export interface Store {
   getGoalWeek(id: string): Promise<StoredGoalWeek | undefined>;
   /** Without `version`: create, 'conflict' if it exists. With it: replace only if still that version. */
   saveGoalWeek(week: GoalWeek, version?: string): Promise<'ok' | 'conflict' | 'missing'>;
-  /** A member's goal weeks in a pact, newest first. */
+  /** A member's goal weeks in a pact, newest first (never their resolution years, kept in the same container). */
   listGoalWeeks(pactId: string, memberId: string, limit: number): Promise<StoredGoalWeek[]>;
+  getGoalYear(id: string): Promise<StoredGoalYear | undefined>;
+  /** Without `version`: create, 'conflict' if it exists. With it: replace only if still that version. */
+  saveGoalYear(year: GoalYear, version?: string): Promise<'ok' | 'conflict' | 'missing'>;
 
   /** Create or replace the member's check-in for that day. */
   putCheckIn(c: CheckIn): Promise<void>;

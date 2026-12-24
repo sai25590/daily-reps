@@ -1,7 +1,7 @@
 import { CosmosClient, type Container } from '@azure/cosmos';
 import type { TokenCredential } from '@azure/identity';
 import type { CheckIn } from '../checkin/model';
-import type { GoalWeek, StoredGoalWeek } from '../goals/model';
+import type { GoalWeek, GoalYear, StoredGoalWeek, StoredGoalYear } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import { PLANNER_PEOPLE_ID, type PlannerPeople, type StoredPlannerPeople } from '../planner/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
@@ -257,10 +257,30 @@ export class CosmosStore implements Store {
     }
   }
 
+  async getGoalYear(id: string): Promise<StoredGoalYear | undefined> {
+    const { resource } = await this.goals.item(id, id).read<GoalYear & { _etag: string }>();
+    return resource ? fromCosmos(resource) : undefined;
+  }
+
+  async saveGoalYear(year: GoalYear, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const { version: _v, ...doc } = year as GoalYear & { version?: string };
+    try {
+      if (version === undefined) await this.goals.items.create(doc);
+      else await this.goals.item(doc.id, doc.id).replace(doc, { accessCondition: { type: 'IfMatch', condition: version } });
+      return 'ok';
+    } catch (err) {
+      const code = (err as { code?: number }).code;
+      if (code === 409 || code === 412) return 'conflict';
+      if (code === 404) return 'missing';
+      throw err;
+    }
+  }
+
   async listGoalWeeks(pactId: string, memberId: string, limit: number): Promise<StoredGoalWeek[]> {
     const { resources } = await this.goals.items
       .query<GoalWeek & { _etag: string }>({
-        query: 'SELECT TOP @n * FROM c WHERE c.pactId = @pact AND c.memberId = @member ORDER BY c.weekStart DESC',
+        // IS_DEFINED(weekStart): resolution years (type 'year') share the container and have none.
+        query: 'SELECT TOP @n * FROM c WHERE c.pactId = @pact AND c.memberId = @member AND IS_DEFINED(c.weekStart) ORDER BY c.weekStart DESC',
         parameters: [
           { name: '@n', value: limit },
           { name: '@pact', value: pactId },

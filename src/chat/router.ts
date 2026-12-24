@@ -75,7 +75,7 @@ Routes:
 - stats: they want their track record, streak or history page.
 - usage: their AI use, tokens or what their messages cost.
 - help: what the app can do, how it works, the commands.
-- goals: anything about their own weekly goals: logging what they did ("read 25 min of zscaler", "trump account done", "slept well"), adding, dropping or moving goals or tasks ("add task: …"), questions about them ("what's left?", "how am I doing on goals?"), and follow-ups about a goal change ("I don't see it").
+- goals: anything about their own weekly goals: logging what they did ("read 25 min of zscaler", "trump account done", "slept well"), adding, dropping or moving goals or tasks ("add task: …"), questions about them ("what's left?", "how am I doing on goals?"), and follow-ups about a goal change ("I don't see it"). Also their yearly New Year resolutions: logging something for one ("finished Atomic Habits", "ran the half marathon"), and asking how they're going ("am I on track for my resolutions?").
 - coach: anything else: questions about the pact, partners, the plan, fitness, a workout they couldn't do, small talk.
 
 Use the quoted message when there is one: a reply quoting the workout card or reminder is about the workout (checkin, score or coach), never goals. Use the earlier messages for context ("same for yesterday").

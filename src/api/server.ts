@@ -40,7 +40,7 @@ export interface ApiDeps {
    * Weekly goals (src/goals): the morning focus and evening check-in on each tick, the Goals section of the track
    * record, and the goals page (/g/<code>).
    */
-  goals?: Pick<GoalService, 'sendFocus' | 'sendCheckIn' | 'sendSummary' | 'record' | 'view' | 'saveFromPage'>;
+  goals?: Pick<GoalService, 'sendFocus' | 'sendCheckIn' | 'sendSummary' | 'sendYearReview' | 'record' | 'view' | 'saveFromPage' | 'saveYearFromPage'>;
   /** The exercise library, for the workout page's animations and the setup page's exercise suggestions. Default: empty. */
   catalog?: Catalog;
   logger: Logger;

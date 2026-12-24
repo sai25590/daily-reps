@@ -68,6 +68,7 @@ function plannerLines(member: Member, state: HelpState, only: boolean): string {
     '🎯 *Your weekly planner*' + (only ? '' : ' (private: your partners never see it)'),
     '- Send *plan my week* to set goals with me: habits, to-dos, time to put in.',
     '- Then tell me what you did, like "did 4 puzzles, studied 1h". Send *goals* to see where you stand, with a link to a page where you can change anything.',
+    '- Send *my resolutions* to set your New Year resolutions: I\'ll plan your weeks toward them.',
     ...(only ? [`- Each morning a focus for the day (from ${member.morningCard}), at ${CHECKIN_TIME} what's still open, on Sunday how the week went.`] : []),
     `- ${state.goals}.`,
   ].join('\n');
@@ -119,6 +120,8 @@ export function plannerHelp(member: Member, inPact: boolean): string {
     '*2. Log.* Tell me what you did, any time: "did 4 puzzles", "studied 1.5h", "slept well", "calm 4". Change things any day: "add task: send slides by Fri", "move tennis to Sunday".',
     '',
     '*3. Check.* "goals" shows where you stand, with a link to your goals page: change goals or the plan, fix a log, look at past weeks. "usage" shows what your AI replies cost this month.',
+    '',
+    '*4. Resolutions.* Send "my resolutions" to set the year\'s (from December 15, next year\'s), like "read 24 books, run a half marathon, sleep well". "plan my week" then suggests goals that move them forward, logging those goals counts toward the year, and on the 1st of each month I tell you how they\'re going. "change resolutions" changes them.',
     '',
     `*Kinds of goal:* a number (10 puzzles), time (3 hours), days (call parents every other day), daily yes or no (good sleep), a task (finish the project by Thu), a feeling 1–5 (stay calm)${inPact ? ', and your workouts, counted from the pact' : ''}.`,
     '',

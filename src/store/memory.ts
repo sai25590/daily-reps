@@ -1,6 +1,6 @@
 import type { PlannerPeople, StoredPlannerPeople } from '../planner/model';
 import type { CheckIn } from '../checkin/model';
-import type { GoalWeek, StoredGoalWeek } from '../goals/model';
+import type { GoalWeek, GoalYear, StoredGoalWeek, StoredGoalYear } from '../goals/model';
 import type { Pact, StoredPact } from '../pact/model';
 import type { StoredWeekPlan, WeekPlan } from '../plan/model';
 import { addUsage, emptyUsageMonth, usageId, type UsageEntry, type UsageMonth } from '../usage/model';
@@ -16,6 +16,7 @@ export class MemoryStore implements Store {
   readonly plans = new Map<string, StoredWeekPlan>();
   readonly checkIns = new Map<string, CheckIn>();
   readonly goalWeeks = new Map<string, StoredGoalWeek>();
+  readonly goalYears = new Map<string, StoredGoalYear>();
   readonly usage = new Map<string, UsageMonth>();
   plannerPeople: StoredPlannerPeople | undefined;
   private versions = 0;
@@ -177,6 +178,20 @@ export class MemoryStore implements Store {
     if (version !== undefined && !cur) return 'missing';
     if (version !== undefined && cur!.version !== version) return 'conflict';
     this.goalWeeks.set(week.id, { ...structuredClone(week), version: String(++this.versions) });
+    return 'ok';
+  }
+
+  async getGoalYear(id: string) {
+    const y = this.goalYears.get(id);
+    return y && structuredClone(y);
+  }
+
+  async saveGoalYear(year: GoalYear, version?: string): Promise<'ok' | 'conflict' | 'missing'> {
+    const cur = this.goalYears.get(year.id);
+    if (version === undefined && cur) return 'conflict';
+    if (version !== undefined && !cur) return 'missing';
+    if (version !== undefined && cur!.version !== version) return 'conflict';
+    this.goalYears.set(year.id, { ...structuredClone(year), version: String(++this.versions) });
     return 'ok';
   }
 
