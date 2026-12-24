@@ -49,7 +49,8 @@ export interface GoalMessaging {
    * The approved templates for the morning focus and the evening check-in (README 1.2), so they reach members
    * outside the 24-hour window. Unset: both go out as text, and only inside the window.
    */
-  templates?: { focus: string; checkIn: string; summary: string };
+  /** The approved goal templates (GOALS_TEMPLATES); one left out goes as text, inside the 24-hour window only. */
+  templates?: { focus?: string; checkIn?: string; summary?: string };
   /** For links to the member's goals page (`<base>/g/<token>`). Unset: messages carry no link. */
   link?: { token: (pact: Pact, member: Member, today: string) => string; base: string };
   /**
