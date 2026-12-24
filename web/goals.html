@@ -70,6 +70,10 @@
   th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid var(--line); }
   th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; }
+  .status { font-size: 12px; font-weight: 600; }
+  .status.behind { color: var(--bad); }
+  .status.done, .status.on-track { color: var(--good); }
+  .link { font-size: 13px; color: var(--muted); margin-top: 2px; }
   .savebar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 14px; }
   .savebar .row { max-width: 640px; margin: 0 auto; justify-content: space-between; }
 </style>
@@ -97,9 +101,13 @@
     task: 'A task to finish', feel: 'How it felt (1–5)', workout: 'Workout (from check-ins)',
   };
   const $ = (id) => document.getElementById(id);
+  const RKINDS = {
+    count: 'A number of things', time: 'Time to put in', days: 'Days in the year', milestone: 'Done once (a milestone)', weeks: 'A habit, week by week',
+  };
   let view = null;   // the week as last loaded or saved
   let draft = null;  // { goals, days, log } being changed
   let newIds = 0;
+  let yearEdit = null; // { year, resolutions } while a year's resolutions are being changed (saved on their own)
 
   /** Build an element: h('div', { class: 'x', onclick: fn }, 'text', child). Text is always text, never HTML. */
   function h(tag, attrs, ...kids) {
@@ -150,6 +158,7 @@
 
   function show(v) {
     view = v;
+    yearEdit = null;
     draft = clone({ goals: v.goals, days: v.days, log: v.log });
     $('savebar').classList.add('hidden');
     render();
@@ -240,6 +249,7 @@
     renderWeeks();
     const parts = [];
     if (view.weekStart === view.thisWeek && draft.goals.length) parts.push(todaySection());
+    for (const y of view.years || []) parts.push(yearSection(y));
     parts.push(goalsSection(), planSection());
     if (view.weekStart <= view.thisWeek) parts.push(logSection());
     if (view.weeks.length) parts.push(pastSection());
@@ -303,7 +313,8 @@
         h('span', { class: 'title grow' }, (p && p.hit ? '✓ ' : '') + (g.title || 'New goal')),
         h('span', { class: 'fig' }, p ? p.label : g.id.startsWith('new-') ? 'new' : ''));
       const meter = p ? h('div', { class: 'meter' + (p.hit ? ' hit' : ''), role: 'img', 'aria-label': g.title + ': ' + p.label }, h('i', { style: 'width:' + Math.round(p.ratio * 100) + '%' })) : null;
-      const box = h('div', { class: 'goal' + (p && p.hit ? ' hit' : '') }, head, meter);
+      const res = g.resolutionId && linkable().find((r) => r.id === g.resolutionId);
+      const box = h('div', { class: 'goal' + (p && p.hit ? ' hit' : '') }, head, meter, res ? h('div', { class: 'link' }, '→ counts toward ' + res.title) : null);
       if (editable()) box.append(goalFields(g, i));
       else box.append(h('div', { class: 'kind' }, KINDS[g.kind]));
       return box;
@@ -327,7 +338,7 @@
     const kind = h('select', { onchange: (e) => {
       const k = e.target.value;
       const target = { count: 5, time: 120, days: 3, daily: 7, task: 1, feel: 4, workout: 0 }[k];
-      const next = { id: g.id, title: g.title, kind: k, target };
+      const next = Object.assign({ id: g.id, title: g.title, kind: k, target }, g.resolutionId ? { resolutionId: g.resolutionId } : {});
       draft.goals[i] = next;
       changed();
     } }, Object.entries(KINDS).filter(([k]) => k !== 'workout' || view.hasWorkouts !== false || g.kind === 'workout').map(([k, label]) => h('option', { value: k, selected: k === g.kind }, label)));
@@ -344,6 +355,11 @@
     } else if (g.kind === 'feel') {
       fields.push(field('Average to aim for (1–5)', h('input', { type: 'number', min: '1', max: '5', step: '0.5', value: g.target, onchange: (e) => set({ target: Math.min(5, Math.max(1, Number(e.target.value) || 4)) }) })));
     }
+    if (linkable().length) {
+      fields.push(field('Counts toward', h('select', { onchange: (e) => set({ resolutionId: e.target.value || undefined }) },
+        h('option', { value: '' }, 'No resolution'),
+        linkable().map((r) => h('option', { value: r.id, selected: r.id === g.resolutionId }, r.title)))));
+    }
     const remove = h('button', { class: 'small', onclick: () => {
       if (!confirm('Delete "' + (g.title || 'this goal') + '"? What you logged for it this week goes too.')) return;
       draft.goals.splice(i, 1);
@@ -352,6 +368,103 @@
       changed();
     } }, 'Delete');
     return h('div', {}, h('div', { class: 'fields' }, fields), h('div', { class: 'row', style: 'margin-top:8px' }, remove));
+  }
+
+  // ---- resolutions ---------------------------------------------------------------------------------------
+
+  /** The resolutions this week's goals can count toward: those of the year the week ends in. */
+  function linkable() {
+    const y = (view.years || []).find((x) => x.year === view.linkYear);
+    return y ? y.resolutions : [];
+  }
+
+  function yearSection(y) {
+    const editing = yearEdit && yearEdit.year === y.year;
+    const section = h('section', {}, h('h2', {}, '🎆 ' + y.year + ' resolutions'));
+    if (editing) {
+      yearEdit.resolutions.forEach((r, i) => section.append(resolutionFields(r, i)));
+      section.append(h('div', { class: 'row', style: 'margin-top:10px' },
+        h('button', { disabled: yearEdit.resolutions.length >= 10, onclick: () => { yearEdit.resolutions.push({ id: 'new-' + ++newIds, title: '', kind: 'count', target: 12 }); render(); } }, '+ Add a resolution')));
+      section.append(h('div', { class: 'row', style: 'margin-top:12px' },
+        h('button', { onclick: () => { yearEdit = null; render(); } }, 'Cancel'),
+        h('button', { class: 'primary', id: 'saveyear', onclick: saveYear }, 'Save resolutions')));
+      return section;
+    }
+    const progress = Object.fromEntries(y.progress.map((p) => [p.resolutionId, p]));
+    if (!y.resolutions.length) {
+      section.append(h('p', { class: 'muted' }, 'No resolutions for ' + y.year + ' yet. Add them here, or send "my resolutions" in the chat to set them with the coach.'));
+    }
+    for (const r of y.resolutions) {
+      const p = progress[r.id];
+      section.append(h('div', { class: 'goal' + (p && p.hit ? ' hit' : '') },
+        h('div', { class: 'row spread' }, h('span', { class: 'title grow' }, (p && p.hit ? '✓ ' : '') + r.title), h('span', { class: 'fig' }, p ? p.label : '')),
+        p ? h('div', { class: 'meter' + (p.hit ? ' hit' : ''), role: 'img', 'aria-label': r.title + ': ' + p.label }, h('i', { style: 'width:' + Math.round(p.ratio * 100) + '%' })) : null,
+        p ? h('div', { class: 'status ' + p.status.replace(' ', '-') }, p.status) : null));
+    }
+    section.append(h('div', { class: 'row', style: 'margin-top:10px' },
+      h('button', { onclick: () => { yearEdit = { year: y.year, version: y.version, resolutions: clone(y.resolutions) }; render(); } }, y.resolutions.length ? 'Change resolutions' : '+ Add resolutions')));
+    return section;
+  }
+
+  function resolutionFields(r, i) {
+    const set = (patch) => { Object.assign(yearEdit.resolutions[i], patch); render(); };
+    const field = (label, el) => h('div', {}, h('label', {}, label), el);
+    const fields = [
+      field('Resolution', h('input', { value: r.title, maxlength: '80', placeholder: 'e.g. Read 24 books', onchange: (e) => set({ title: e.target.value }) })),
+      field('Kind', h('select', { onchange: (e) => {
+        const k = e.target.value;
+        yearEdit.resolutions[i] = { id: r.id, title: r.title, kind: k, target: { count: 12, time: 6000, days: 100, milestone: 1, weeks: 40 }[k] };
+        render();
+      } }, Object.entries(RKINDS).map(([k, label]) => h('option', { value: k, selected: k === r.kind }, label)))),
+    ];
+    if (r.kind === 'count') {
+      fields.push(field('How many this year', h('input', { type: 'number', min: '1', value: r.target, onchange: (e) => set({ target: Number(e.target.value) || 1 }) })));
+      fields.push(field('Of what', h('input', { value: r.unit || '', maxlength: '30', placeholder: 'books', onchange: (e) => set({ unit: e.target.value || undefined }) })));
+    } else if (r.kind === 'time') {
+      fields.push(field('Hours this year', h('input', { type: 'number', min: '1', value: Math.round(r.target / 60), onchange: (e) => set({ target: Math.max(1, Math.round((Number(e.target.value) || 1) * 60)) }) })));
+    } else if (r.kind === 'days') {
+      fields.push(field('Days this year', h('input', { type: 'number', min: '1', max: '366', value: r.target, onchange: (e) => set({ target: Math.min(366, Math.max(1, Number(e.target.value) || 1)) }) })));
+    } else if (r.kind === 'milestone') {
+      fields.push(field('By (optional)', h('input', { type: 'date', value: r.due || '', onchange: (e) => set({ due: e.target.value || undefined }) })));
+    } else if (r.kind === 'weeks') {
+      fields.push(field('Weeks to keep it (of 52)', h('input', { type: 'number', min: '1', max: '53', value: r.target, onchange: (e) => set({ target: Math.min(53, Math.max(1, Number(e.target.value) || 1)) }) })));
+    }
+    const remove = h('button', { class: 'small', onclick: () => {
+      if (!confirm('Delete "' + (r.title || 'this resolution') + '"? Things logged straight to it go too; your weekly goals stay.')) return;
+      yearEdit.resolutions.splice(i, 1);
+      render();
+    } }, 'Delete');
+    return h('div', { class: 'goal' }, h('div', { class: 'fields' }, fields), h('div', { class: 'row', style: 'margin-top:8px' }, remove));
+  }
+
+  async function saveYear() {
+    if (yearEdit.resolutions.some((r) => !r.title.trim())) return flash('Every resolution needs a title.', true);
+    const taken = new Set(yearEdit.resolutions.filter((r) => !r.id.startsWith('new-')).map((r) => r.id));
+    const resolutions = yearEdit.resolutions.map((r) => {
+      if (!r.id.startsWith('new-')) return r;
+      let id = slug(r.title);
+      for (let n = 2; taken.has(id); n++) id = slug(r.title).slice(0, 27) + '-' + n;
+      taken.add(id);
+      return Object.assign({}, r, { id });
+    });
+    $('saveyear').disabled = true;
+    try {
+      const body = Object.assign({ resolutions }, yearEdit.version ? { version: yearEdit.version } : {});
+      const res = await fetch(api + '/year/' + yearEdit.year, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 404) return expired();
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) return flash(out.error || 'Could not save. Try again.', true);
+      // Only the years change: unsaved changes to the week stay as they are.
+      view.years = out.years;
+      yearEdit = null;
+      render();
+      flash('Resolutions saved ✓');
+    } catch {
+      flash('Could not reach the app. Check your connection and try again.', true);
+    } finally {
+      const b = $('saveyear');
+      if (b) b.disabled = false;
+    }
   }
 
   function itemLabel(it) {

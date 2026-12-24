@@ -26,6 +26,8 @@ export interface Goal {
   unit?: string;
   /** task only: YYYY-MM-DD it should be done by. */
   due?: string;
+  /** The id of the year's resolution this goal counts toward (GoalYear), if any. */
+  resolutionId?: string;
 }
 
 /** One thing planned on one day: "2 puzzles", "1 h study" (amount in the goal's unit; minutes for time). */
@@ -90,6 +92,7 @@ export const goalInput = z.object({
   target: z.number().finite().min(0).max(10_000),
   unit: z.string().trim().max(30).optional(),
   due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  resolutionId: z.string().trim().max(40).optional(),
 });
 
 export function tidyGoals(input: z.input<typeof goalInput>[]): Goal[] {
@@ -106,9 +109,165 @@ export function tidyGoals(input: z.input<typeof goalInput>[]): Goal[] {
       id, title: g.data.title, kind: g.data.kind, target,
       ...(g.data.kind === 'count' && g.data.unit ? { unit: g.data.unit } : {}),
       ...(g.data.kind === 'task' && g.data.due ? { due: g.data.due } : {}),
+      ...(g.data.resolutionId ? { resolutionId: goalSlug(g.data.resolutionId) } : {}),
     });
   }
   return goals;
+}
+
+// ---- New Year resolutions ----------------------------------------------------------------------------------
+
+/**
+ * Yearly targets ("read 24 books", "run a half marathon"). Weekly goals count toward one through their
+ * resolutionId; things done for a resolution that no weekly goal covers are logged on the year itself.
+ * - count: a number for the year (unit says of what); time: minutes for the year; days: days for the year;
+ * - milestone: done once (target 1, due optional); weeks: weeks in which a linked goal was hit.
+ */
+export const RESOLUTION_KINDS = ['count', 'time', 'days', 'milestone', 'weeks'] as const;
+export type ResolutionKind = (typeof RESOLUTION_KINDS)[number];
+
+export interface Resolution {
+  id: string;
+  title: string;
+  kind: ResolutionKind;
+  target: number;
+  unit?: string;
+  due?: string;
+}
+
+/** Something done straight for a resolution (finished a book, ran the race): amount in its unit, minutes for time, 1 otherwise. */
+export interface ResolutionLog {
+  resolutionId: string;
+  date: string;
+  amount: number;
+  note?: string;
+  at: string;
+  messageId: string;
+}
+
+/** A member's resolutions for one calendar year. Kept in the goals container next to the weeks, told apart by type. */
+export interface GoalYear {
+  /** goalYearId(pactId, memberId, year) */
+  id: string;
+  type: 'year';
+  pactId: string;
+  memberId: string;
+  year: number;
+  resolutions: Resolution[];
+  log: ResolutionLog[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type StoredGoalYear = GoalYear & { version: string };
+
+export const goalYearId = (pactId: string, memberId: string, year: number) => `${pactId}.${memberId}.year.${year}`;
+
+/** Most resolutions a year keeps. */
+export const MAX_RESOLUTIONS = 10;
+
+export const resolutionInput = z.object({
+  id: z.string().trim().max(40).optional(),
+  title: z.string().trim().min(1).max(80),
+  kind: z.enum(RESOLUTION_KINDS),
+  target: z.number().finite().min(0).max(100_000),
+  unit: z.string().trim().max(30).optional(),
+  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+/** Checked and tidied resolutions, as the planner or the page gives them. Ids are made unique. */
+export function tidyResolutions(input: z.input<typeof resolutionInput>[]): Resolution[] {
+  const seen = new Set<string>();
+  const out: Resolution[] = [];
+  for (const raw of input.slice(0, MAX_RESOLUTIONS)) {
+    const r = resolutionInput.safeParse(raw);
+    if (!r.success) continue;
+    let id = goalSlug(r.data.id || r.data.title);
+    for (let n = 2; seen.has(id); n++) id = `${goalSlug(r.data.id || r.data.title).slice(0, 27)}-${n}`;
+    seen.add(id);
+    const target = r.data.kind === 'milestone' ? 1 : Math.max(1, Math.round(r.data.target * 10) / 10);
+    out.push({
+      id, title: r.data.title, kind: r.data.kind, target,
+      ...(r.data.kind === 'count' && r.data.unit ? { unit: r.data.unit } : {}),
+      ...(r.data.kind === 'milestone' && r.data.due ? { due: r.data.due } : {}),
+    });
+  }
+  return out;
+}
+
+/** What a resolution's progress is worked out from: the year's own log, the year's weeks, and done workout dates. */
+export interface ResolutionSources {
+  log: ResolutionLog[];
+  weeks: GoalWeek[];
+  /** Dates of the member's done (or steps) check-ins, for weekly workout goals linked to a resolution. */
+  workoutDates: string[];
+}
+
+export interface ResolutionProgress {
+  resolution: Resolution;
+  done: number;
+  target: number;
+  /** 0..1 */
+  ratio: number;
+  hit: boolean;
+  /** Where it stands against an even pace through the year, as of today. */
+  status: 'done' | 'on track' | 'behind';
+  /** "3/24 books", "12/100 h", "40/150 days", "done", "12/40 weeks". */
+  label: string;
+}
+
+/** How much was done for a resolution on dates from..to (inclusive). */
+export function resolutionDone(r: Resolution, src: ResolutionSources, from: string, to: string): number {
+  const inRange = (d: string) => d >= from && d <= to;
+  const direct = src.log.filter((l) => l.resolutionId === r.id && inRange(l.date));
+  const linked = src.weeks.flatMap((w) => w.goals.filter((g) => g.resolutionId === r.id).map((goal) => ({ week: w, goal })));
+  const logs = linked.flatMap(({ week, goal }) => week.log.filter((l) => l.goalId === goal.id && inRange(l.date)));
+  const workoutDays = linked
+    .filter(({ goal }) => goal.kind === 'workout')
+    .flatMap(({ week }) => src.workoutDates.filter((d) => inRange(d) && d >= week.weekStart && d <= addDays(week.weekStart, 6)));
+  switch (r.kind) {
+    case 'count':
+    case 'time': {
+      const total = [...direct, ...logs].reduce((n, l) => n + l.amount, 0) + (r.kind === 'count' ? new Set(workoutDays).size : 0);
+      return Math.round(total * 10) / 10;
+    }
+    case 'days':
+      return new Set([...direct, ...logs].filter((l) => l.amount > 0).map((l) => l.date).concat(workoutDays)).size;
+    case 'milestone':
+      return direct.some((l) => l.amount > 0) || linked.some(({ week, goal }) => goal.kind === 'task' && week.log.some((l) => l.goalId === goal.id && l.amount > 0 && inRange(l.date))) ? 1 : 0;
+    case 'weeks':
+      return linked.filter(({ week }) => inRange(week.weekStart)).reduce((weeks, { week, goal }) => (weeks.has(week.weekStart) || !progressOf(goal, week.log).hit ? weeks : weeks.add(week.weekStart)), new Set<string>()).size;
+  }
+}
+
+/** A resolution's progress for its year, and whether that's on pace as of today (an even share of the year). */
+export function resolutionProgress(r: Resolution, src: ResolutionSources, year: number, today: string): ResolutionProgress {
+  const start = `${year}-01-01`;
+  const end = `${year}-12-31`;
+  const done = resolutionDone(r, src, start, end);
+  const target = r.kind === 'milestone' ? 1 : r.target;
+  const hit = target > 0 && done >= target;
+  const daysInYear = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86_400_000;
+  const elapsed = today < start ? 0 : today > end ? daysInYear : (Date.parse(`${today}T00:00:00Z`) - Date.UTC(year, 0, 1)) / 86_400_000 + 1;
+  const expected = (target * elapsed) / daysInYear;
+  const status = hit ? 'done' : r.kind === 'milestone' ? (r.due && today > r.due ? 'behind' : 'on track') : done >= Math.floor(expected * 0.9) ? 'on track' : 'behind';
+  return { resolution: r, done, target, ratio: target > 0 ? Math.min(1, done / target) : 0, hit, status, label: resolutionLabel(r, done) };
+}
+
+/** "3/24 books", "12/100 h", "40/150 days", "done" or "not yet (by 2027-10-01)", "12/40 weeks". */
+export function resolutionLabel(r: Resolution, done: number): string {
+  switch (r.kind) {
+    case 'count':
+      return `${fmtNum(done)}/${fmtNum(r.target)}${r.unit ? ` ${r.unit}` : ''}`;
+    case 'time':
+      return `${hours(done)}/${hours(r.target)}`;
+    case 'days':
+      return `${done}/${fmtNum(r.target)} days`;
+    case 'milestone':
+      return done ? 'done' : r.due ? `not yet (by ${r.due})` : 'not yet';
+    case 'weeks':
+      return `${done}/${fmtNum(r.target)} weeks`;
+  }
 }
 
 /** Keep only items for known goals and dates of the week, at most 12 a day. */

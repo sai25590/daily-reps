@@ -12,7 +12,7 @@ export interface GoalsPageDeps {
   links: GoalLinks;
   /** A pact by id, the weekly planner's pseudo pact (src/planner) included. */
   findPact: (id: string) => Promise<Pact | undefined>;
-  goals: Pick<GoalService, 'view' | 'saveFromPage'>;
+  goals: Pick<GoalService, 'view' | 'saveFromPage' | 'saveYearFromPage'>;
   now?: () => Date;
 }
 
@@ -83,6 +83,26 @@ export function registerGoalsPageRoutes(app: FastifyInstance, deps: GoalsPageDep
         return reply.code(409).send({ error: 'This week changed since you opened it (maybe from the chat). Reload to see the latest, then make your change again.' });
       case 'readonly':
         return reply.code(400).send({ error: 'Only this week and next week can be changed.' });
+      case 'invalid':
+        return reply.code(400).send({ error: result.error });
+    }
+  });
+
+  // A year's resolutions: { resolutions, version }.
+  app.put<{ Params: { token: string; year: string }; Body: { version?: unknown } | undefined }>('/api/goals/:token/year/:year', async (req, reply) => {
+    noStore(reply);
+    const who = await resolve(req.params.token);
+    if (!who) return reply.code(404).send({ error: 'expired' });
+    if (!/^\d{4}$/.test(req.params.year)) return reply.code(400).send({ error: 'year must be YYYY' });
+    const version = typeof req.body?.version === 'string' ? req.body.version : undefined;
+    const result = await deps.goals.saveYearFromPage(who.pact, who.member, Number(req.params.year), req.body, version);
+    switch (result.status) {
+      case 'ok':
+        return reply.send(result.view);
+      case 'conflict':
+        return reply.code(409).send({ error: 'Your resolutions changed since you opened this page (maybe from the chat). Reload to see the latest, then make your change again.' });
+      case 'readonly':
+        return reply.code(400).send({ error: 'Only this year\'s resolutions (and next year\'s, from December 15) can be changed.' });
       case 'invalid':
         return reply.code(400).send({ error: result.error });
     }
