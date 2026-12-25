@@ -29,7 +29,7 @@ export interface RoutineResult {
  * The pact's daily rhythm, run by every tick after the morning cards:
  * - At 20:00 (member's time), a reminder on a required day with nothing logged.
  * - At 09:00 the next morning the day closes: a required day with nothing logged becomes a miss, with an
- *   IOU of the member's stake to their payee's charity. Everyone in the pact is told.
+ *   IOU of the member's stake to their payee's charity. Everyone in the pact is told, with the member's unpaid total.
  * - On Sunday at 18:00, a summary of the week and next week's plan (with the member's own goals, when there are some).
  * Each message has an id per member and day (or week), so it goes out once however many ticks see it.
  */
@@ -97,6 +97,9 @@ export class RoutineService {
         id: checkInId(pact.id, member.id, d), pactId: pact.id, memberId: member.id, date: d, weekStart: mondayOf(d),
         status: 'missed', owed, at: now.toISOString(), via: 'app', messageId: 'app',
       };
+      // Read before the miss is saved: if this fails, the next tick still closes the day and tells everyone.
+      const unpaid = (await this.store.listOwed(pact.id)).filter((c) => c.memberId === member.id && c.id !== miss.id);
+      const total = totals([...unpaid, miss]);
       await this.store.putCheckIn(miss);
       (await week(mondayOf(d))).push(miss);
       misses++;
@@ -105,8 +108,8 @@ export class RoutineService {
       for (const m of pact.members) {
         const news =
           m.id === member.id
-            ? `You missed ${weekday(d)} ${d}, so you owe ${money}. Send PAID once you've donated`
-            : `${member.name} missed ${weekday(d)} ${d}, so they owe ${money}`;
+            ? `You missed ${weekday(d)} ${d}, so you owe ${money}. Your total owed is now ${total}. Send PAID once you've donated`
+            : `${member.name} missed ${weekday(d)} ${d}, so they owe ${money}. Their total owed is now ${total}`;
         await this.notifier.update(`miss:${miss.id}:${m.id}`, m, news);
       }
     }
