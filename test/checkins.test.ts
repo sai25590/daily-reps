@@ -170,9 +170,23 @@ describe('the daily routine', () => {
     const toSai = sent.find((s) => s.requestId === 'miss:crew.sai.2026-12-09:sai')!;
     expect(toSai.template).toMatchObject({ name: 'partner_update' }); // Sai hasn't written: template
     const params = (toSai.template!.components![0] as { parameters: Array<{ text: string }> }).parameters.map((x) => x.text);
-    expect(params).toEqual(['Sai', "You missed Wednesday 2026-12-09, so you owe $5 to Animal shelter. Send PAID once you've donated"]);
+    expect(params).toEqual(['Sai', "You missed Wednesday 2026-12-09, so you owe $5 to Animal shelter. Your total owed is now $5. Send PAID once you've donated"]);
     const toRavi = sent.find((s) => s.requestId === 'miss:crew.sai.2026-12-09:ravi')!;
-    expect(toRavi.text).toBe('📣 *Pact update*\n\nSai missed Wednesday 2026-12-09, so they owe $5 to Animal shelter');
+    expect(toRavi.text).toBe('📣 *Pact update*\n\nSai missed Wednesday 2026-12-09, so they owe $5 to Animal shelter. Their total owed is now $5');
+  });
+
+  it("adds up a member's unpaid misses in the miss message, and starts again after PAID", async () => {
+    const { routine, sent, say, setClock } = await setup(pst('2026-12-09', '10:00'));
+    const missed = (date: string, to: string) => JSON.stringify(sent.find((s) => s.requestId === `miss:crew.ravi.${date}:${to}`));
+    await routine.run(); // Monday and Tuesday
+    expect(missed('2026-12-07', 'sai')).toContain('Their total owed is now $5"');
+    expect(missed('2026-12-08', 'sai')).toContain('Their total owed is now $10"');
+    expect(missed('2026-12-08', 'ravi')).toContain('Your total owed is now $10. Send PAID');
+
+    await say('paid', 'p1', undefined, RAVI);
+    setClock('2026-12-10', '10:00');
+    await routine.run(); // Wednesday
+    expect(missed('2026-12-09', 'sai')).toContain('Their total owed is now $5"');
   });
 
   it('holds nothing against a day with no plan, an optional day, or a day before the start', async () => {
